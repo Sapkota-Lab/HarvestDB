@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-import { deleteRecordImage, fetchRecordImages, imageUrl, uploadRecordImages } from "../services/api";
+import { deleteRecordImage, fetchRecordImages, uploadRecordImages } from "../services/api";
+
+import AuthenicatedImage from "./AuthenticatedImage";
 
 const CATEGORIES = ["Tomato", "Plant", "Leaf", "Other"];
 
@@ -59,9 +61,7 @@ export default function RecordImages({ recordId }) {
       <div className="record-images-grid">
         {images.map((image) => (
           <figure key={image.id}>
-            <a href={imageUrl(image)} target="_blank" rel="noreferrer">
-              <img src={imageUrl(image)} alt={image.caption || image.category} loading="lazy" />
-            </a>
+              <AuthenicatedImage image={image} />
             <button
               type="button"
               className="record-image-delete"

@@ -18,7 +18,7 @@ async function authenticationFetch(url, options={}){
   const response = await fetch(url, {...options, headers,});
   if (response.status == 401 && getAccessToken() == token){
     removeAccessToken();
-    window.distpatchEvent(new Event("harvestdb:session-expired"));
+    window.dispatchEvent(new Event("harvestdb:session-expired"));
   }
   return response;
 }
@@ -196,6 +196,21 @@ export async function fetchRecordImages(recordId) {
   }
 
   return response.json();
+}
+
+export async function fetchRecordImageContent(imageId, signal) {
+  const response = await authenticationFetch(
+    `${API_BASE_URL}/harvest-records/images/${imageId}`,
+    { signal }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      await readApiError(response, "Failed to load image")
+    );
+  }
+
+  return response.blob();
 }
 
 //Seed Inventory API functions

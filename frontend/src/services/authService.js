@@ -1,4 +1,5 @@
-const AUTH_URL = "http://localhost:8000/api/v1/auth";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+const AUTH_URL = `${API_BASE_URL}/auth`;
 const TOKEN_KEY = "harvestdb_access_token";
 
 export function getAccessToken() {

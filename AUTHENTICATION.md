@@ -204,7 +204,8 @@ The authentication feature is intended for local development and team review at 
 - Add automated tests for login, invalid credentials, token expiration, disabled accounts, and protected endpoints. Update existing endpoint tests to use authenticated test accounts and an isolated database.
 - Add the `users` table to the repeatable database initialization or migration workflow if not already included.
 - Complete authenticated record-image display and check CSV download links; direct browser image or download URLs cannot automatically attach bearer tokens.
-- Consolidate frontend API base URL configuration instead of hardcoding the development authentication URL.
+- Implement email verification during account creation,
+  potentially through institutional single sign-on (SSO).
 - Add login rate limiting, password reset and change workflows, and secure account deactivation tooling. Enforce a stronger password minimum (at least 15 characters for password-only authentication) before deployment.
 - Require HTTPS, review CORS and browser token storage, and consider secure HttpOnly cookies with CSRF protection or a server-managed session design. Currently, logout clears the browser token but does not revoke a copied JWT on the server; it remains valid until expiration unless the account is disabled or the signing key changes.
 - Review all routes, uploads, exports, and any static file serving for authorization gaps before deploying to the lab.
