@@ -726,3 +726,69 @@ textarea[aria-invalid="true"] {
   color: white;
   border-color: #b91c1c;
 }
+
+/* Shared identity, based on the lab lockup used in KlusterCaller. */
+.nav-identity, .lab-brand {
+  display: flex;
+  align-items: center;
+}
+
+.nav-identity { gap: 1.25rem; }
+
+.product-wordmark {
+  color: #244b2a;
+  font-size: 1.3rem;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+
+.product-wordmark span { color: #658957; }
+
+.lab-brand {
+  gap: 0.65rem;
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--line);
+}
+
+.lab-brand img {
+  width: 39px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.lab-brand-text { line-height: 1.25; }
+.lab-brand-text span {
+  display: block;
+  color: #5b6858;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.lab-brand-text strong {
+  display: block;
+  margin-top: 0.2rem;
+  color: #25382a;
+  font-size: 0.72rem;
+}
+
+.login-page { background: #edf3e9; }
+.login-card { border-top: 4px solid #3f6a35; }
+.login-brand {
+  justify-content: center;
+  padding: 0 0 1.5rem;
+  border-left: 0;
+  border-bottom: 1px solid var(--line);
+}
+.login-brand img { width: 48px; height: 40px; }
+.login-card h1 { margin-top: 1.5rem; letter-spacing: -0.04em; }
+
+@media (max-width: 700px) {
+  .nav-identity { width: 100%; justify-content: space-between; gap: 0.75rem; }
+  .lab-brand { padding-left: 0.75rem; }
+  .login-brand { padding-left: 0; }
+}
+
+
+.login-card h1.product-wordmark { color: #244b2a; font-size: 2rem; }
+.login-card h1.product-wordmark span { color: #658957; }
+.login-form { margin-top: 1.8rem; }
