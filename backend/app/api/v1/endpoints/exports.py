@@ -25,7 +25,7 @@ def export_harvest_records_csv(
     return Response(
         content=csv_data,
         media_type="text/csv",
-        detail={
+        headers={
             "Content-Disposition": 'attachment; filename="harvest_records.csv"'
         },
     )
