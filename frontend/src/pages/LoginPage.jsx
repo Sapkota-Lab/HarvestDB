@@ -1,4 +1,6 @@
 import { useState } from "react";
+import LabBrand from "../components/LabBrand";
+import Wordmark from "../components/Wordmark";
 
 export default function LoginPage({ onLogin }) {
   const [email, setEmail] = useState("");
@@ -24,11 +26,8 @@ export default function LoginPage({ onLogin }) {
   return (
     <div className="login-page">
       <div className="login-card">
-        <h1>HarvestDB</h1>
-
-        <p className="login-subtitle">
-          Research Lab Management System
-        </p>
+        <LabBrand className="login-brand" />
+        <Wordmark as="h1" />
 
         <form className="login-form" onSubmit={handleSubmit}>
           <h2>Sign In</h2>
