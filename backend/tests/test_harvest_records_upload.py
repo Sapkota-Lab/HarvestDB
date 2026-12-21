@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
+from app.core.config import settings
+from app.core.security import get_current_user
 from app.db.session import get_db
 from app.main import app
 from app.models.field import Field
@@ -42,6 +44,7 @@ def database():
 def client(database):
     previous = app.dependency_overrides.copy()
     app.dependency_overrides[get_db] = lambda: database
+    app.dependency_overrides[get_current_user] = lambda: object()
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -126,6 +129,37 @@ def make_xlsx(rows, second_sheet=None):
     workbook.save(output)
     workbook.close()
     return output.getvalue()
+
+
+@pytest.mark.parametrize("filename", ["records.csv", "records.xlsx"])
+def test_upload_size_limit_accepts_boundary_and_rejects_larger_file(client, database, monkeypatch, filename):
+    content = (b"plot_number\nA-1\n" if filename.endswith(".csv")
+               else make_xlsx([["plot_number"], ["A-1"]]))
+    monkeypatch.setattr(settings, "max_harvest_upload_bytes", len(content))
+
+    accepted = _upload(client, content, filename)
+    assert accepted.status_code == 200
+    assert database.scalar(select(func.count()).select_from(HarvestRecord)) == 1
+
+    rejected = _upload(client, content + b"x", filename)
+    assert rejected.status_code == 413
+    assert "upload limit" in rejected.json()["detail"]
+    assert database.scalar(select(func.count()).select_from(HarvestRecord)) == 1
+
+
+def test_worksheet_preview_enforces_upload_size_limit(client, monkeypatch):
+    content = make_xlsx([["plot_number"], ["A-1"]])
+    monkeypatch.setattr(settings, "max_harvest_upload_bytes", len(content))
+    def preview(data):
+        return client.post(
+            "/api/v1/harvest-records/upload/worksheets",
+            files={"file": ("records.xlsx", data, "application/octet-stream")},
+        )
+
+    assert preview(content).status_code == 200
+    response = preview(content + b"x")
+    assert response.status_code == 413
+    assert "upload limit" in response.json()["detail"]
 
 
 def test_xlsx_upload_saves_numeric_and_text_plot_numbers(client, database):

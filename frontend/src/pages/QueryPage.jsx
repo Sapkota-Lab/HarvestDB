@@ -95,11 +95,14 @@ export default function QueryPage() {
       <HarvestRecordFilter onFilterChange={handleFilterChange} />
       {error ? <p className="form-error panel">{error}</p> : null}
       {editingRecord ? (
-        <CropRecordForm
-          record={editingRecord}
-          onSubmit={submitRecord}
-          onCancelEdit={() => setEditingRecord(null)}
-        />
+        <div className="panel">
+          <CropRecordForm
+            record={editingRecord}
+            onSubmit={submitRecord}
+            onCancelEdit={() => setEditingRecord(null)}
+            idPrefix="query"
+          />
+        </div>
       ) : null}
       {loading ? <div className="panel loading-message">Loading records...</div> : null}
       {!loading ? (

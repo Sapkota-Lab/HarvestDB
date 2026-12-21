@@ -1,51 +1,44 @@
 import LabBrand from "./LabBrand";
 import Wordmark from "./Wordmark";
 
-export default function Navbar({ activeView, onNavigate, views, user, onLogout, }) {
-  return (
-    <header className="navbar">
-      <div className="nav-identity">
-        <Wordmark />
-        <LabBrand />
-      </div>
-      <nav className="nav-actions" aria-label="Main navigation">
-        <button
-          className={activeView === views.FIELD_ENTRY ? "active" : ""}
-          aria-current={activeView === views.FIELD_ENTRY ? "page" : undefined}
-          onClick={() => onNavigate(views.FIELD_ENTRY)}
-          type="button"
-        >
-          Field Entry
-        </button>
-        <button
-          className={activeView === views.QUERY ? "active" : ""}
-          aria-current={activeView === views.QUERY ? "page" : undefined}
-          onClick={() => onNavigate(views.QUERY)}
-          type="button"
-        >
-          Query Records
-        </button>
-        <button
-          className={activeView === views.SEED_INVENTORY ? "active" : ""}
-          aria-current={activeView === views.SEED_INVENTORY ? "page" : undefined}
-          onClick={() => onNavigate(views.SEED_INVENTORY)}
-          type="button"
-        >
-          Seed Inventory
-        </button>
-      </nav>
-      <div className="nav-account">
-        <span className="nav-user-email">
-          {user?.email}
-        </span>
+export default function Navbar({ activeView, onNavigate, views, user, onLogout }) {
+  const items = [
+    { view: views.FIELD_ENTRY, label: "Field Entry" },
+    { view: views.QUERY, label: "Query Records" },
+    { view: views.SEED_INVENTORY, label: "Seed Inventory" }
+  ];
+  const email = user?.email ?? "";
 
-        <button
-          className="logout-button"
-          onClick={onLogout}
-          type="button"
-        >
-          Log Out
-        </button>
+  return (
+    <header className="site-header">
+      <div className="site-header-inner">
+        <div className="nav-identity">
+          <Wordmark />
+          <LabBrand />
+        </div>
+
+        <nav className="main-nav" aria-label="Main navigation">
+          {items.map((item) => (
+            <button
+              key={item.view}
+              className={activeView === item.view ? "active" : ""}
+              aria-current={activeView === item.view ? "page" : undefined}
+              onClick={() => onNavigate(item.view)}
+              type="button"
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="nav-account">
+          {email ? (
+            <span className="nav-user-email" title={email}>{email}</span>
+          ) : null}
+          <button className="logout-button" onClick={onLogout} type="button">
+            Log out
+          </button>
+        </div>
       </div>
     </header>
   );

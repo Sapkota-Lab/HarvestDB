@@ -5,6 +5,8 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 
+import "./browserGlobals.js";
+
 let server;
 let CsvUploadForm;
 let listHarvestUploadWorksheets;
@@ -180,7 +182,7 @@ test("the API previews workbook worksheet names", async (t) => {
   };
   const file = new File(["workbook"], "records.xlsx");
   assert.deepEqual(await listHarvestUploadWorksheets(file), ["First harvest", "Second harvest"]);
-  assert.equal(request.url, "http://localhost:8000/api/v1/harvest-records/upload/worksheets");
+  assert.equal(request.url, "/api/v1/harvest-records/upload/worksheets");
   assert.equal(request.options.body.get("file").name, "records.xlsx");
 });
 

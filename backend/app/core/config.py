@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     secret_key: str
     access_token_expire_minutes: int = 60
     max_image_bytes: int = 10 * 1024 * 1024
+    max_harvest_upload_bytes: int = 10 * 1024 * 1024
 
     bird_api_key: str
     email_alerts: bool = False
