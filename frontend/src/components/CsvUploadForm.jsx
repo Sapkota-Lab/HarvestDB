@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { formatHarvestDate } from "../services/format.js";
 import { isMetadataKey } from "../services/recordValidation.js";
 
 function formatSize(bytes) {
@@ -14,14 +15,63 @@ function importedMeasurements(records) {
   return [...new Set(names)].filter((name) => !isMetadataKey(name));
 }
 
-export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }) {
+// If a worksheet has one location or date, it's filled in and used for every row.
+function startingChoice(sheet) {
+  return {
+    skip: !sheet.plot_column,
+    field_name: sheet.field_names.length === 1 ? sheet.field_names[0] : "",
+    harvest_date: sheet.harvest_dates.length === 1 ? sheet.harvest_dates[0] : ""
+  };
+}
+
+function rowCount(count) {
+  return `${count} row${count === 1 ? "" : "s"}`;
+}
+
+function normalizeName(name) {
+  return name.toLowerCase().replace(/\s+/g, "");
+}
+
+function worksheetHints(sheet, choice, fieldNames) {
+  if (!sheet.plot_column) return ["No plot_number or SN column, so this can't be imported."];
+  const hints = [];
+  if (sheet.plot_column === "SN") hints.push("SN will be used as the plot number.");
+  if (!choice.field_name && sheet.field_names.length > 1) {
+    hints.push(`Leave the location blank to use each row's own: ${sheet.field_names.join(", ")}.`);
+  }
+  if (choice.field_name && sheet.rows_without_field) {
+    hints.push(`${rowCount(sheet.rows_without_field)} with no location will use this one.`);
+  }
+  if (!choice.harvest_date && sheet.harvest_dates.length > 1) {
+    hints.push(`Leave the date blank to use each row's own: ${sheet.harvest_dates.map((date) => formatHarvestDate(date)).join(", ")}.`);
+  }
+  if (choice.harvest_date && sheet.rows_without_date) {
+    hints.push(`${rowCount(sheet.rows_without_date)} with no date will use this one.`);
+  }
+  const existing = new Set(fieldNames.map(normalizeName));
+  const used = choice.field_name.trim() ? [choice.field_name.trim()] : sheet.field_names;
+  const added = used.filter((name) => !existing.has(normalizeName(name)));
+  if (added.length) hints.push(`New field: ${added.join(", ")}.`);
+  return hints;
+}
+
+function missingPart(sheet, choice) {
+  if (!choice.field_name.trim() && (sheet.rows_without_field || !sheet.field_names.length)) return "location";
+  if (!choice.harvest_date && (sheet.rows_without_date || !sheet.harvest_dates.length)) return "date";
+  return null;
+}
+
+export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null, fieldNames = [] }) {
   const [file, setFile] = useState(null);
   const [status, setStatusText] = useState(null);
   const [tone, setTone] = useState("info");
   const [isUploading, setIsUploading] = useState(false);
   const [worksheets, setWorksheets] = useState(null);
-  const [sheetEventIds, setSheetEventIds] = useState({});
+  const [choices, setChoices] = useState({});
   const submitting = useRef(false);
+  const updateChoice = (name, changes) => {
+    setChoices((current) => ({ ...current, [name]: { ...current[name], ...changes } }));
+  };
   const setStatus = (message, nextTone = "info") => {
     setStatusText(message);
     setTone(nextTone);
@@ -52,32 +102,49 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
     );
     try {
       if (worksheets === null && file.name.toLowerCase().endsWith(".xlsx")) {
-        const names = await onPreview(file);
-        setWorksheets(names);
-        setSheetEventIds(Object.fromEntries(names.map((name) => [name, ""])));
-        setStatus("Select an event ID for each worksheet, or choose Skip.");
+        const sheets = await onPreview(file);
+        setChoices(Object.fromEntries(sheets.map((sheet) => [sheet.name, startingChoice(sheet)])));
+        setWorksheets(sheets);
+        if (sheets.some((sheet) => sheet.plot_column)) {
+          setStatus("Check the location and date for each worksheet, then import.");
+        } else {
+          setStatus("None of these worksheets have a plot_number or SN column.", "error");
+        }
         return;
       }
 
-      let mappings = null;
+      let sheetEvents = null;
       if (worksheets !== null) {
-        mappings = {};
-        for (const name of worksheets) {
-          const value = sheetEventIds[name];
-          if (value === "skip") {
-            mappings[name] = null;
-          } else if (/^[1-9]\d*$/.test(value || "")) {
-            mappings[name] = Number(value);
-          } else {
-            setStatus(`Enter a valid harvest event ID or choose Skip for “${name}”.`, "error");
+        sheetEvents = {};
+        for (const sheet of worksheets) {
+          const choice = choices[sheet.name];
+          if (choice.skip) {
+            sheetEvents[sheet.name] = null;
+            continue;
+          }
+          const missing = missingPart(sheet, choice);
+          if (missing) {
+            setStatus(`Enter a ${missing} for “${sheet.name}”, or skip it.`, "error");
             return;
           }
+          sheetEvents[sheet.name] = {
+            field_name: choice.field_name.trim() || null,
+            harvest_date: choice.harvest_date || null
+          };
+        }
+        if (Object.values(sheetEvents).every((event) => event === null)) {
+          setStatus("Choose at least one worksheet to import.", "error");
+          return;
         }
       }
 
-      const result = await onUpload(file, mappings);
+      const result = await onUpload(file, sheetEvents);
       const count = result.records.length;
       let message = `Imported ${count} record${count === 1 ? "" : "s"}.`;
+      if (result.created_events?.length) {
+        const events = result.created_events.map((event) => `${event.field_name}, ${formatHarvestDate(event.harvest_date)}`);
+        message += ` Events created: ${events.join("; ")}.`;
+      }
       const measurements = importedMeasurements(result.records);
       if (measurements.length) {
         message += ` Measurements imported: ${measurements.join(", ")}.`;
@@ -94,7 +161,7 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
       setStatus(message, "success");
       setFile(null);
       setWorksheets(null);
-      setSheetEventIds({});
+      setChoices({});
       form.reset();
     } catch (error) {
       setStatus(error.message, "error");
@@ -109,7 +176,7 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
       <h2 id="import-title">Import a spreadsheet</h2>
       <p className="field-hint">
         CSV files go into {eventLabel ? <strong>{eventLabel}</strong> : "the selected harvest event"}.
-        Excel workbooks can send each worksheet to a different event.
+        Excel workbooks use the location and date for each worksheet.
       </p>
 
       <label className={`file-picker${file ? " has-file" : ""}${isUploading ? " is-busy" : ""}`}>
@@ -123,7 +190,7 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
             setFile(event.target.files[0] ?? null);
             setStatus(null);
             setWorksheets(null);
-            setSheetEventIds({});
+            setChoices({});
           }}
         />
         <span className="file-picker-icon" aria-hidden="true">
@@ -150,45 +217,73 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
 
       {worksheets?.length ? (
         <fieldset className="worksheet-map">
-          <legend>Assign worksheets to harvest events</legend>
-          <p className="field-hint">Event IDs appear after the date in the harvest event list, e.g. (#18).</p>
+          <legend>Worksheets</legend>
+          <p className="field-hint">Records go to the event with this location and date. If there isn't one, it will be created.</p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={worksheets.every(({ name }) => choices[name].skip)}
+              disabled={isUploading}
+              onChange={(event) => {
+                const { checked } = event.target;
+                setChoices((current) => Object.fromEntries(worksheets.map((sheet) => [
+                  sheet.name,
+                  { ...current[sheet.name], skip: checked || !sheet.plot_column }
+                ])));
+              }}
+            />
+            Skip all
+          </label>
           <ul>
-            {worksheets.map((name) => {
-              const skipped = sheetEventIds[name] === "skip";
+            {worksheets.map((sheet) => {
+              const { name } = sheet;
+              const choice = choices[name];
               return (
-                <li key={name} className={`worksheet-row${skipped ? " is-skipped" : ""}`}>
-                  <span className="worksheet-name" title={name}>{name}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    inputMode="numeric"
-                    placeholder="Event ID"
-                    aria-label={`Harvest event ID for ${name}`}
-                    value={skipped ? "" : sheetEventIds[name]}
-                    disabled={isUploading || skipped}
-                    onChange={(event) => {
-                      setSheetEventIds((current) => ({ ...current, [name]: event.target.value }));
-                    }}
-                  />
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      aria-label={`Skip ${name}`}
-                      checked={skipped}
-                      disabled={isUploading}
-                      onChange={(event) => {
-                        setSheetEventIds((current) => ({
-                          ...current,
-                          [name]: event.target.checked ? "skip" : ""
-                        }));
-                      }}
-                    />
-                    Skip
-                  </label>
+                <li key={name} className={`worksheet-row${choice.skip ? " is-skipped" : ""}`}>
+                  <div className="worksheet-head">
+                    <span className="worksheet-name">{name}</span>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        aria-label={`Skip ${name}`}
+                        checked={choice.skip}
+                        disabled={isUploading || !sheet.plot_column}
+                        onChange={(event) => updateChoice(name, { skip: event.target.checked })}
+                      />
+                      Skip
+                    </label>
+                  </div>
+                  {choice.skip ? null : (
+                    <div className="worksheet-event">
+                      <input
+                        type="text"
+                        list="upload-field-names"
+                        maxLength={128}
+                        placeholder="Location"
+                        aria-label={`Location for ${name}`}
+                        value={choice.field_name}
+                        disabled={isUploading}
+                        onChange={(event) => updateChoice(name, { field_name: event.target.value })}
+                      />
+                      <input
+                        type="date"
+                        aria-label={`Harvest date for ${name}`}
+                        value={choice.harvest_date}
+                        disabled={isUploading}
+                        onChange={(event) => updateChoice(name, { harvest_date: event.target.value })}
+                      />
+                    </div>
+                  )}
+                  {choice.skip && sheet.plot_column ? null : (
+                    <p className="field-hint">{worksheetHints(sheet, choice, fieldNames).join(" ")}</p>
+                  )}
                 </li>
               );
             })}
           </ul>
+          <datalist id="upload-field-names">
+            {fieldNames.map((name) => <option key={name} value={name} />)}
+          </datalist>
         </fieldset>
       ) : null}
 
@@ -204,11 +299,11 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
         <dl>
           <div>
             <dt><code>plot_number</code></dt>
-            <dd>Required. One row per plot.</dd>
+            <dd>Required, one row per plot. <code>SN</code> is used if there is no <code>plot_number</code>.</dd>
           </div>
           <div>
             <dt>Other columns</dt>
-            <dd>Each one is saved as a measurement, e.g. <code>weight</code> or <code>fruit_count</code>. Names can’t repeat or start with <code>_</code>.</dd>
+            <dd>Each one is saved as a measurement, e.g. <code>weight</code> or <code>fruit_count</code>. Names can’t start with <code>_</code>.</dd>
           </div>
           <div>
             <dt>Missing values</dt>
@@ -220,7 +315,7 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
           </div>
           <div>
             <dt>Excel</dt>
-            <dd>Put column names in the first row and replace formulas with values.</dd>
+            <dd>Put column names in the first row and include <code>Location</code> and <code>Date of harvest</code> to fill in the event.</dd>
           </div>
         </dl>
       </details>
