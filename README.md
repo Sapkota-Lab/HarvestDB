@@ -15,7 +15,7 @@ Authentication is not implemented yet; the login endpoint is a placeholder.
 
 ## Running Locally
 
-Prerequisites: Python 3.10+, Node.js 18+, and Docker with the Compose plugin.
+Prerequisites: Python 3.10+, Node.js 22.12+, and Docker with the Compose plugin.
 
 ### 1. Start PostgreSQL
 
@@ -56,11 +56,13 @@ uvicorn app.main:app --reload --port 8000
 
 The API is available at <http://localhost:8000/api/v1>. The root URL redirects to the interactive API documentation at <http://localhost:8000/docs>. `GET /api/v1/health` checks that the API is running; `GET /api/v1/test-db` checks the test database connection.
 
-Run backend tests from `backend/` with:
+Run backend tests from `backend/` with PostgreSQL running:
 
 ```bash
 pytest
 ```
+
+The tests use `TESTING_DATABASE_URL` and create any missing tables. GitHub Actions also runs the backend tests, frontend tests, and frontend build on every pull request.
 
 ### 3. Install and start the frontend
 
