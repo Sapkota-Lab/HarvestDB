@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { createField, createHarvestEvent, fetchFields, fetchHarvestEvents } from "../services/api";
+import { harvestEventLabel } from "../services/format";
 
 export default function HarvestSelector({ onChange, onBusyChange }) {
   const [fields, setFields] = useState([]);
@@ -67,6 +68,12 @@ export default function HarvestSelector({ onChange, onBusyChange }) {
     onChange(nextField, null);
   };
 
+  const closeForms = () => {
+    setShowFieldForm(false);
+    setShowHarvestForm(false);
+    setFormError(null);
+  };
+
   const saveField = async (event) => {
     event.preventDefault();
     if (submitting.current) return;
@@ -130,67 +137,176 @@ export default function HarvestSelector({ onChange, onBusyChange }) {
     }
   };
 
+  const harvestDisabled = !fieldId || loadingHarvests || Boolean(harvestError);
+  let harvestHint = null;
+  if (!fieldId) harvestHint = "Choose a field first.";
+  else if (!loadingHarvests && !harvestError && harvests.length === 0) harvestHint = "No harvest events for this field yet.";
+
   return (
-    <fieldset className="field-entry" disabled={busy} aria-busy={busy}>
-      <div className="grid">
-        <label>
-          Field
-          <select name="field_id" value={fieldId} disabled={loadingFields} onChange={(event) => {
-            selectField(fields.find((item) => String(item.id) === event.target.value) || null);
-          }}>
+    <fieldset className="field-entry selector" disabled={busy} aria-busy={busy}>
+      <legend className="sr-only">Field and harvest event</legend>
+      <div className="selector-grid">
+        <div className="selector-step">
+          <div className="selector-label">
+            <label htmlFor="select-field">Field</label>
+            <button
+              type="button"
+              className="link-button"
+              disabled={loadingFields}
+              aria-expanded={showFieldForm}
+              aria-controls="add-field-panel"
+              onClick={() => {
+                setShowFieldForm(!showFieldForm);
+                setShowHarvestForm(false);
+                setFormError(null);
+              }}
+            >Add field</button>
+          </div>
+          <select
+            id="select-field"
+            name="field_id"
+            value={fieldId}
+            disabled={loadingFields}
+            aria-describedby={!loadingFields && !fieldError && fields.length === 0 ? "field-empty" : undefined}
+            onChange={(event) => {
+              selectField(fields.find((item) => String(item.id) === event.target.value) || null);
+            }}
+          >
             <option value="">{loadingFields ? "Loading fields…" : "Select a field"}</option>
             {fields.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </label>
-        <label>
-          Harvest Event
-          <select name="harvest_event_id" value={harvestId} disabled={!fieldId || loadingHarvests || Boolean(harvestError)} onChange={(event) => {
-            const harvest = harvests.find((item) => String(item.id) === event.target.value) || null;
-            setHarvestId(harvest ? String(harvest.id) : "");
-            onChange(field, harvest);
-          }}>
+          {!loadingFields && !fieldError && fields.length === 0 && (
+            <p id="field-empty" className="field-hint">No fields yet. Add one to get started.</p>
+          )}
+        </div>
+
+        <div className="selector-step">
+          <div className="selector-label">
+            <label htmlFor="select-harvest">Harvest event</label>
+            <button
+              type="button"
+              className="link-button"
+              disabled={!fieldId || loadingHarvests}
+              aria-expanded={showHarvestForm}
+              aria-controls="new-harvest-panel"
+              onClick={() => {
+                setShowHarvestForm(!showHarvestForm);
+                setShowFieldForm(false);
+                setFormError(null);
+              }}
+            >New harvest event</button>
+          </div>
+          <select
+            id="select-harvest"
+            name="harvest_event_id"
+            value={harvestId}
+            disabled={harvestDisabled}
+            aria-describedby={harvestHint ? "harvest-hint" : undefined}
+            onChange={(event) => {
+              const harvest = harvests.find((item) => String(item.id) === event.target.value) || null;
+              setHarvestId(harvest ? String(harvest.id) : "");
+              onChange(field, harvest);
+            }}
+          >
             <option value="">{loadingHarvests ? "Loading harvest events…" : "Select a harvest event"}</option>
             {harvests.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.harvest_date}{item.harvest_number != null ? ` · Harvest ${item.harvest_number}` : ""}{` · Event #${item.id}`}
-              </option>
+              <option key={item.id} value={item.id}>{harvestEventLabel(item)}</option>
             ))}
           </select>
-        </label>
+          {harvestHint ? <p id="harvest-hint" className="field-hint">{harvestHint}</p> : null}
+        </div>
       </div>
-      {fieldError && <p className="form-error" role="alert">{fieldError} <button type="button" onClick={() => setRetryFields((value) => value + 1)}>Retry fields</button></p>}
-      {harvestError && <p className="form-error" role="alert">{harvestError} <button type="button" onClick={() => setRetryHarvests((value) => value + 1)}>Retry harvest events</button></p>}
-      {!loadingFields && !fieldError && fields.length === 0 && <p>No fields yet. Add a field to get started.</p>}
-      {fieldId && !loadingHarvests && !harvestError && harvests.length === 0 && <p>No harvest events for this field. Create one below.</p>}
-      <div className="form-actions">
-        <button type="button" disabled={loadingFields} aria-expanded={showFieldForm} onClick={() => {
-          setShowFieldForm(!showFieldForm);
-          setShowHarvestForm(false);
-          setFormError(null);
-        }}>Add field</button>
-        <button type="button" disabled={!fieldId || loadingHarvests} aria-expanded={showHarvestForm} onClick={() => {
-          setShowHarvestForm(!showHarvestForm);
-          setShowFieldForm(false);
-          setFormError(null);
-        }}>New harvest event</button>
-      </div>
+
+      {fieldError && (
+        <p className="form-error" role="alert">
+          {fieldError}{" "}
+          <button type="button" className="link-button" onClick={() => setRetryFields((value) => value + 1)}>Retry fields</button>
+        </p>
+      )}
+      {harvestError && (
+        <p className="form-error" role="alert">
+          {harvestError}{" "}
+          <button type="button" className="link-button" onClick={() => setRetryHarvests((value) => value + 1)}>Retry harvest events</button>
+        </p>
+      )}
+
       {showFieldForm && (
-        <form className="selection-form" aria-label="Add field" onSubmit={saveField}>
-          <label>Field name<input name="field_name" value={fieldName} onChange={(event) => setFieldName(event.target.value)} required maxLength={128} /></label>
-          <button className="primary" type="submit" disabled={loadingFields}>{busy ? "Saving…" : "Create field"}</button>
-        </form>
-      )}
-      {showHarvestForm && (
-        <form className="selection-form" aria-label="New harvest event" onSubmit={saveHarvest}>
-          <h2>New harvest event for {field?.name}</h2>
-          <div className="grid">
-            <label>Harvest date<input name="harvest_date" type="date" value={harvestDate} onChange={(event) => setHarvestDate(event.target.value)} required /></label>
-            <label>Harvest number (optional)<input name="harvest_number" type="number" min="1" step="1" value={harvestNumber} onChange={(event) => setHarvestNumber(event.target.value)} /></label>
+        <form id="add-field-panel" className="inline-panel" aria-label="Add field" onSubmit={saveField}>
+          <h3>Add a field</h3>
+          <div className="inline-panel-row">
+            <div className="form-field grow">
+              <label htmlFor="new-field-name">Field name</label>
+              <input
+                id="new-field-name"
+                name="field_name"
+                value={fieldName}
+                onChange={(event) => setFieldName(event.target.value)}
+                required
+                maxLength={128}
+                autoComplete="off"
+                autoFocus
+              />
+            </div>
+            <div className="inline-panel-actions">
+              <button className="primary" type="submit" disabled={loadingFields}>{busy ? "Saving…" : "Create field"}</button>
+              <button className="secondary" type="button" onClick={closeForms}>Cancel</button>
+            </div>
           </div>
-          <label>Notes (optional)<textarea name="harvest_notes" rows="2" maxLength={2048} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
-          <button className="primary" type="submit">{busy ? "Saving…" : "Create harvest event"}</button>
         </form>
       )}
+
+      {showHarvestForm && (
+        <form id="new-harvest-panel" className="inline-panel" aria-label="New harvest event" onSubmit={saveHarvest}>
+          <h3>New harvest event for {field?.name}</h3>
+          <div className="inline-panel-grid">
+            <div className="form-field">
+              <label htmlFor="new-harvest-date">Harvest date</label>
+              <input
+                id="new-harvest-date"
+                name="harvest_date"
+                type="date"
+                value={harvestDate}
+                onChange={(event) => setHarvestDate(event.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="new-harvest-number">
+                Harvest number <span className="optional">optional</span>
+              </label>
+              <input
+                id="new-harvest-number"
+                name="harvest_number"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                step="1"
+                value={harvestNumber}
+                onChange={(event) => setHarvestNumber(event.target.value)}
+              />
+            </div>
+            <div className="form-field span-all">
+              <label htmlFor="new-harvest-notes">
+                Notes <span className="optional">optional</span>
+              </label>
+              <textarea
+                id="new-harvest-notes"
+                name="harvest_notes"
+                rows="2"
+                maxLength={2048}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="inline-panel-actions">
+            <button className="primary" type="submit">{busy ? "Saving…" : "Create harvest event"}</button>
+            <button className="secondary" type="button" onClick={closeForms}>Cancel</button>
+          </div>
+        </form>
+      )}
+
       {formError && <p className="form-error" role="alert">{formError}</p>}
     </fieldset>
   );

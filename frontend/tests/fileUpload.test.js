@@ -5,6 +5,8 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 
+import "./browserGlobals.js";
+
 let server;
 let CsvUploadForm;
 let listHarvestUploadWorksheets;
@@ -180,7 +182,7 @@ test("the API previews workbook worksheet names", async (t) => {
   };
   const file = new File(["workbook"], "records.xlsx");
   assert.deepEqual(await listHarvestUploadWorksheets(file), ["First harvest", "Second harvest"]);
-  assert.equal(request.url, "http://localhost:8000/api/v1/harvest-records/upload/worksheets");
+  assert.equal(request.url, "/api/v1/harvest-records/upload/worksheets");
   assert.equal(request.options.body.get("file").name, "records.xlsx");
 });
 
@@ -215,4 +217,17 @@ test("choosing another file clears the previous tab summary", async (t) => {
   await importXlsx(view);
   choose(view, new File(["test"], "other.xlsx"));
   assert.equal(view.root.findAllByProps({ role: "status" }).length, 0);
+});
+
+test("the success message lists each imported measurement once", async (t) => {
+  const view = await render(t, async () => uploadResult([
+    { id: 1, dynamic_data: { weight: 12.5, _source: { row: 2 } } },
+    { id: 2, dynamic_data: { weight: 9.8, fruit_count: null } }
+  ]));
+  choose(view, new File(["test"], "records.csv"));
+  await act(async () => { await submit(view); });
+  assert.equal(
+    view.root.findByProps({ role: "status" }).children[0],
+    "Imported 2 records. Measurements imported: weight, fruit_count."
+  );
 });

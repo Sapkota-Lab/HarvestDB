@@ -4,6 +4,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.harvest_event import HarvestEvent
 from app.schemas.harvest_record import HarvestRecordCreate, HarvestRecordRead, HarvestRecordUpdate, HarvestUploadRead
@@ -12,6 +13,16 @@ from app.services.crop_service import CropService
 
 router = APIRouter()
 crop_service = CropService()
+
+
+async def read_harvest_upload(file: UploadFile) -> bytes:
+    raw = await file.read(settings.max_harvest_upload_bytes + 1)
+    if len(raw) > settings.max_harvest_upload_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds the {settings.max_harvest_upload_bytes}-byte upload limit",
+        )
+    return raw
 
 
 @router.post("/", response_model=HarvestRecordRead)
@@ -92,7 +103,7 @@ async def upload_harvest_records(
     if not filename.endswith((".csv", ".xlsx")):
         raise HTTPException(status_code=400, detail="Uploaded file must be a .csv or .xlsx file")
 
-    raw = await file.read()
+    raw = await read_harvest_upload(file)
     try:
         if filename.endswith(".xlsx"):
             if sheet_event_ids is None:
@@ -138,6 +149,6 @@ async def list_upload_worksheets(
         raise HTTPException(status_code=400, detail="Uploaded file must be a .xlsx file")
 
     try:
-        return crop_service.list_xlsx_worksheets(await file.read())
+        return crop_service.list_xlsx_worksheets(await read_harvest_upload(file))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
