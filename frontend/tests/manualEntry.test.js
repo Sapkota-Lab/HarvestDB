@@ -11,6 +11,7 @@ let server;
 let CropRecordForm;
 let FieldEntryPage;
 let CsvUploadForm;
+let QueryPage;
 
 before(async () => {
   server = await createServer({
@@ -19,6 +20,7 @@ before(async () => {
   });
   CropRecordForm = (await server.ssrLoadModule("/src/components/CropRecordForm.jsx")).default;
   FieldEntryPage = (await server.ssrLoadModule("/src/pages/FieldEntryPage.jsx")).default;
+  QueryPage = (await server.ssrLoadModule("/src/pages/QueryPage.jsx")).default;
   CsvUploadForm = (await server.ssrLoadModule("/src/components/CsvUploadForm.jsx")).default;
 });
 
@@ -348,4 +350,48 @@ test("measurement rows can be added, filled from the event, and removed", async 
   act(() => view.root.findByProps({ "aria-label": "Remove weight" }).props.onClick());
   await act(async () => { await submit(view); });
   assert.deepEqual(payload, { plot_number: "P-1", dynamic_data: { count: 8, note: "ripe" } });
+});
+
+test("a failed edit on Query Records keeps the form open with the error, then succeeds on retry", async (t) => {
+  let fail = true;
+  const record = { id: 7, plot_number: "P-7", dynamic_data: { count: 3 } };
+  mockFetch(t, async (_url, options) => {
+    if (options?.method === "PATCH") return fail ? response({ detail: "Update rejected" }, 400) : response(record);
+    return response({ records: [record], total: 1, page: 1, total_pages: 1 });
+  });
+  const view = await render(t, QueryPage);
+  act(() => click(view, "Edit"));
+  change(view, "measurement_value_0", "4");
+  const save = () => act(async () => { await submit(view.root.findByType(CropRecordForm)); });
+  await save();
+  assert.equal(view.root.findByProps({ role: "alert" }).children[0], "Update rejected");
+  assert.equal(view.root.findAllByProps({ role: "status" }).length, 0);
+  assert.equal(view.root.findByProps({ name: "measurement_value_0" }).props.value, "4");
+  fail = false;
+  await save();
+  assert.equal(view.root.findAllByType(CropRecordForm).length, 0);
+  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Plot P-7 updated.");
+});
+
+test("warns about a plot already recorded in the event without blocking the save", async (t) => {
+  const payloads = [];
+  const props = {
+    existingRecords: [{ id: 7, plot_number: "P-7" }, { id: 8, plot_number: "P-8" }],
+    onSubmit: async (value) => { payloads.push(value); },
+    onCancelEdit() {}
+  };
+  const warnings = (view) => view.root.findAllByProps({ className: "field-warning" });
+  const view = await render(t, CropRecordForm, props);
+  change(view, "plot_number", "P-9");
+  assert.equal(warnings(view).length, 0);
+  change(view, "plot_number", " p-7 ");
+  assert.match(warnings(view)[0].children[0], /Plot P-7 already has a record .*#7/);
+  await act(async () => { await submit(view); });
+  assert.equal(payloads[0].plot_number, "p-7");
+  assert.equal(warnings(view).length, 0);
+
+  const editing = await render(t, CropRecordForm, { ...props, record: { id: 7, plot_number: "P-7", dynamic_data: {} } });
+  assert.equal(warnings(editing).length, 0);
+  change(editing, "plot_number", "P-8");
+  assert.equal(warnings(editing).length, 1);
 });

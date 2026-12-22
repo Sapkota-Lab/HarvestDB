@@ -17,6 +17,7 @@ export default function QueryPage() {
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [status, setStatus] = useState(null);
   const [filters, setFilters] = useState({
     field_id: "",
     harvest_date_from: "",
@@ -48,6 +49,7 @@ export default function QueryPage() {
   }, []);
 
   const handleFilterChange = (newFilters) => {
+    setStatus(null);
     setFilters(newFilters);
     loadRecords(newFilters);
   };
@@ -63,14 +65,18 @@ export default function QueryPage() {
       return;
     }
 
-    try {
-      setError(null);
-      await updateHarvestRecord(editingRecord.id, payload);
-      setEditingRecord(null);
-      await loadRecords(filters);
-    } catch (err) {
-      setError(err.message);
-    }
+    setError(null);
+    setStatus(null);
+    // A failed update is left to reject so the form shows it and keeps the input.
+    await updateHarvestRecord(editingRecord.id, payload);
+    setEditingRecord(null);
+    setStatus(`Plot ${payload.plot_number} updated.`);
+    await loadRecords(filters);
+  };
+
+  const startEdit = (record) => {
+    setStatus(null);
+    setEditingRecord(record);
   };
 
   const handleDelete = async (record) => {
@@ -80,6 +86,7 @@ export default function QueryPage() {
 
     try {
       setError(null);
+      setStatus(null);
       await deleteHarvestRecord(record.id);
       if (editingRecord?.id === record.id) {
         setEditingRecord(null);
@@ -94,6 +101,7 @@ export default function QueryPage() {
     <>
       <HarvestRecordFilter onFilterChange={handleFilterChange} />
       {error ? <p className="form-error panel">{error}</p> : null}
+      {status ? <p className="notice notice-success" role="status">{status}</p> : null}
       {editingRecord ? (
         <div className="panel">
           <CropRecordForm
@@ -113,7 +121,8 @@ export default function QueryPage() {
           pageSize={filters.page_size}
           totalPages={totalPages}
           onPageChange={handlePageChange}
-          onEdit={setEditingRecord}
+          onEdit={startEdit}
+          editingId={editingRecord?.id ?? null}
           onDelete={handleDelete}
         />
       ) : null}

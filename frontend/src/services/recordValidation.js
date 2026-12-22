@@ -116,6 +116,16 @@ export function validateRecord({ plot_number, measurements = [], metadata = {} }
   };
 }
 
+// Records other than the one being edited that already use this plot number.
+// Case is ignored because "a-12" and "A-12" are almost always the same plot.
+export function recordsForPlot(records, plotNumber, editingId = null) {
+  const plot = plotNumber.trim().toLowerCase();
+  if (!plot) return [];
+  return records.filter((record) =>
+    record.id !== editingId && String(record.plot_number ?? "").trim().toLowerCase() === plot
+  );
+}
+
 // The name of the first input with an error, in reading order.
 export function firstErrorField(errors) {
   if (errors.plot_number) return "plot_number";

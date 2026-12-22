@@ -256,6 +256,7 @@ export default function FieldEntryPage() {
                 onSubmit={submitRecord}
                 onCancelEdit={() => setEditingRecord(null)}
                 suggestedKeys={suggestedKeys}
+                existingRecords={rows}
                 idPrefix="entry"
               />
             </fieldset>

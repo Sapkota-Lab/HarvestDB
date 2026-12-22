@@ -303,6 +303,16 @@ label.check {
   font-size: 0.875rem;
 }
 
+.field-warning {
+  margin: 0.15rem 0 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #dcc58c;
+  border-radius: 5px;
+  background: #fdf6e3;
+  color: #654800;
+  font-size: 0.875rem;
+}
+
 /* ==============================
    Buttons
    ============================== */

@@ -6,6 +6,7 @@ import {
   measurementsFromData,
   metadataFromData,
   parseMeasurementValue,
+  recordsForPlot,
   validateRecord
 } from "../services/recordValidation";
 
@@ -49,7 +50,7 @@ function importSummary(metadata) {
   return "This record carries import details.";
 }
 
-export default function CropRecordForm({ record, onSubmit, onCancelEdit, suggestedKeys = [], idPrefix = "record" }) {
+export default function CropRecordForm({ record, onSubmit, onCancelEdit, suggestedKeys = [], existingRecords = [], idPrefix = "record" }) {
   const [form, setForm] = useState(() => (record ? formFromRecord(record) : blankForm()));
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState(null);
@@ -169,6 +170,12 @@ export default function CropRecordForm({ record, onSubmit, onCancelEdit, suggest
   };
 
   const rowErrors = errors.measurements || {};
+  // While saving, the refreshed list already contains this record.
+  const duplicates = isSubmitting ? [] : recordsForPlot(existingRecords, form.plot_number, record?.id);
+  const plotHints = [
+    errors.plot_number ? `${idPrefix}-plot-number-error` : null,
+    duplicates.length ? `${idPrefix}-plot-number-duplicate` : null
+  ].filter(Boolean).join(" ");
 
   return (
     <form
@@ -196,11 +203,18 @@ export default function CropRecordForm({ record, onSubmit, onCancelEdit, suggest
           spellCheck={false}
           disabled={isSubmitting}
           aria-invalid={Boolean(errors.plot_number)}
-          aria-describedby={errors.plot_number ? `${idPrefix}-plot-number-error` : undefined}
+          aria-describedby={plotHints || undefined}
         />
         {errors.plot_number && (
           <span id={`${idPrefix}-plot-number-error`} className="field-error">{errors.plot_number}</span>
         )}
+        <div aria-live="polite">
+          {duplicates.length ? (
+            <p id={`${idPrefix}-plot-number-duplicate`} className="field-warning">
+              {`Plot ${duplicates[0].plot_number} already has ${duplicates.length === 1 ? "a record" : `${duplicates.length} records`} in this harvest event (${duplicates.slice(0, 3).map((item) => `#${item.id}`).join(", ")}${duplicates.length > 3 ? ", …" : ""}). You can still save.`}
+            </p>
+          ) : null}
+        </div>
       </div>
 
       <fieldset className="measurements" aria-describedby={`${idPrefix}-measurements-hint`}>
