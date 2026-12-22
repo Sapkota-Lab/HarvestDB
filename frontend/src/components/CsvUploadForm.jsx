@@ -1,10 +1,18 @@
 import { useRef, useState } from "react";
 
+import { isMetadataKey } from "../services/recordValidation.js";
+
 function formatSize(bytes) {
   if (!Number.isFinite(bytes)) return "";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// Every measurement name found in the imported records, without repeats.
+function importedMeasurements(records) {
+  const names = records.flatMap((record) => Object.keys(record.dynamic_data ?? {}));
+  return [...new Set(names)].filter((name) => !isMetadataKey(name));
 }
 
 export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }) {
@@ -71,6 +79,10 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
       const result = await onUpload(file, mappings);
       const count = result.records.length;
       let message = `Imported ${count} record${count === 1 ? "" : "s"}.`;
+      const measurements = importedMeasurements(result.records);
+      if (measurements.length) {
+        message += ` Measurements imported: ${measurements.join(", ")}.`;
+      }
       if (result.imported_sheets.length) {
         const tabs = result.imported_sheets.map((sheet) =>
           `“${sheet.name}” (${sheet.record_count} record${sheet.record_count === 1 ? "" : "s"})`
@@ -196,8 +208,16 @@ export default function CsvUploadForm({ onPreview, onUpload, eventLabel = null }
             <dd>Required. One row per plot.</dd>
           </div>
           <div>
+            <dt>Other columns</dt>
+            <dd>Each one is saved as a measurement, e.g. <code>weight</code> or <code>fruit_count</code>. Names can’t repeat or start with <code>_</code>.</dd>
+          </div>
+          <div>
+            <dt>Missing values</dt>
+            <dd>Leave the cell blank. <code>NaN</code> isn’t accepted.</dd>
+          </div>
+          <div>
             <dt><code>dynamic_data</code></dt>
-            <dd>Optional. Measurements as a JSON object, e.g. <code>{'{"fruit_count": 14}'}</code>.</dd>
+            <dd>Optional. More measurements as a JSON object, e.g. <code>{'{"fruit_count": 14}'}</code>.</dd>
           </div>
           <div>
             <dt>Excel</dt>

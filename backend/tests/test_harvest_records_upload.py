@@ -1,5 +1,6 @@
-from datetime import date
-from io import BytesIO
+from datetime import date, datetime
+from io import BytesIO, StringIO
+import csv
 import json
 
 import pytest
@@ -323,3 +324,90 @@ def test_upload_requires_an_existing_event(client, filename):
     response = _upload(client, b"", filename, event_id=999)
     assert response.status_code == 404
     assert response.json()["detail"] == "Harvest event not found"
+
+
+def test_csv_saves_extra_columns_as_measurements(client, database):
+    response = _upload(client, "plot_number, weight ,fruit_count\nA-1,12.5,14\n,,\nA-2,9.8\n")
+    assert response.status_code == 200
+    records = response.json()["records"]
+    assert [record["dynamic_data"] for record in records] == [
+        {"weight": 12.5, "fruit_count": 14},
+        {"weight": 9.8, "fruit_count": None},
+    ]
+    saved = database.scalars(select(HarvestRecord).order_by(HarvestRecord.id)).all()
+    assert saved[0].dynamic_data == {"weight": 12.5, "fruit_count": 14}
+
+
+def test_xlsx_saves_extra_columns_as_measurements(client):
+    workbook = make_xlsx([
+        ["plot_number", "weight", "code", "ripe", "picked", "weighed_at", "note"],
+        ["A-1", 12.5, "007", True, date(2026, 10, 23), datetime(2026, 10, 23, 14, 30), None],
+    ])
+    response = _upload(client, workbook, "records.xlsx")
+    assert response.status_code == 200
+    assert response.json()["records"][0]["dynamic_data"] == {
+        "weight": 12.5,
+        "code": "007",
+        "ripe": True,
+        "picked": "2026-10-23",
+        "weighed_at": "2026-10-23 14:30:00",
+        "note": None,
+    }
+
+
+# The expected values match what the entry form saves for the same text.
+@pytest.mark.parametrize("text, expected", [
+    ("12", 12),
+    ("12.0", 12),
+    ("-0.5", -0.5),
+    ("1e3", 1000),
+    ("007", "007"),
+    ("+5", "+5"),
+    ("9007199254740991", 9007199254740991),
+    ("9007199254740993", "9007199254740993"),
+    ("1e999", "1e999"),
+    ("true", True),
+    ("TRUE", "TRUE"),
+    ("N/A", "N/A"),
+    ('"[1, 2]"', [1, 2]),
+])
+def test_csv_values_are_read_like_the_entry_form(client, text, expected):
+    response = _upload(client, f"plot_number,value\nA-1,{text}\n")
+    assert response.status_code == 200
+    value = response.json()["records"][0]["dynamic_data"]["value"]
+    assert value == expected
+    assert type(value) is type(expected)
+
+
+def test_upload_combines_columns_with_dynamic_data(client):
+    response = _upload(client, 'plot_number,weight,dynamic_data\nA-1,12.5,"{""count"": 3}"\n')
+    assert response.status_code == 200
+    assert response.json()["records"][0]["dynamic_data"] == {"count": 3, "weight": 12.5}
+
+
+@pytest.mark.parametrize("filename", ["records.csv", "records.xlsx"])
+@pytest.mark.parametrize("rows, message", [
+    ([["plot_number", "weight", "weight "], ["A-1", "1", "2"]], "must not be repeated: weight"),
+    ([["plot_number", "_source"], ["A-1", "x"]], "must not start with _: _source"),
+    ([["plot_number", "weight"], ["A-1", "1"], ["A-2", "NaN"]], "Row 3: weight: NaN"),
+    ([["plot_number", "weight"], ["A-1", "-Infinity"]], "Row 2: weight: -Infinity"),
+    ([["plot_number", "sizes"], ["A-1", "[1, 2"]], "Row 2: sizes: lists and groups"),
+    ([["plot_number", "sizes"], ["A-1", "[NaN]"]], "Row 2: sizes: NaN"),
+    ([["plot_number", "dynamic_data"], ["A-1", '{"weight": NaN}']], "Row 2: NaN"),
+    ([["plot_number", "dynamic_data"], ["A-1", '{"weight": 1e999}']], "Row 2: 1e999 is too large"),
+    ([["plot_number", "weight", "dynamic_data"], ["A-1", "1", '{"weight": 2}']], "Row 2: weight is in both"),
+    ([["plot_number", ""], ["A-1", "12.5"]], "Row 2: column 2 has a value but no column name"),
+    ([["plot_number"], ["A-1", "12.5"]], "Row 2: column 2 has a value but no column name"),
+    ([["plot_number", "weight"], ["", "12.5"]], "Row 2: plot_number is required"),
+])
+def test_upload_rejects_unclear_measurements_without_saving(client, database, filename, rows, message):
+    if filename.endswith(".csv"):
+        output = StringIO()
+        csv.writer(output).writerows(rows)
+        content = output.getvalue()
+    else:
+        content = make_xlsx(rows)
+    response = _upload(client, content, filename)
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+    assert database.scalar(select(func.count()).select_from(HarvestRecord)) == 0
