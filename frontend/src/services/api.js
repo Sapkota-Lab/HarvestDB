@@ -127,11 +127,11 @@ export async function listHarvestUploadWorksheets(file) {
   return response.json();
 }
 
-export async function uploadHarvestRecordsCsv(harvestEventId, file, sheetEventIds = null) {
+export async function uploadHarvestRecordsCsv(harvestEventId, file, sheetEvents = null) {
   const formData = new FormData();
   formData.append("file", file);
-  if (sheetEventIds) {
-    formData.append("sheet_event_ids", JSON.stringify(sheetEventIds));
+  if (sheetEvents) {
+    formData.append("sheet_events", JSON.stringify(sheetEvents));
   }
 
   const query = harvestEventId ? `?harvest_event_id=${harvestEventId}` : "";

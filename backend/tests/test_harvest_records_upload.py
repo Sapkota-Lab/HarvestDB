@@ -53,12 +53,16 @@ def client(database):
         app.dependency_overrides = previous
 
 
-def _upload(client, content, filename="records.csv", event_id=1, sheet_event_ids=None):
+FIRST_EVENT = {"field_name": "Lexington", "harvest_date": "2026-10-23"}
+SECOND_EVENT = {"field_name": "Lexington", "harvest_date": "2026-10-24"}
+
+
+def _upload(client, content, filename="records.csv", event_id=1, sheet_events=None):
     data = None
     if filename.lower().endswith(".xlsx"):
         data = {
-            "sheet_event_ids": json.dumps(
-                {"First harvest": event_id} if sheet_event_ids is None else sheet_event_ids
+            "sheet_events": json.dumps(
+                {"First harvest": FIRST_EVENT} if sheet_events is None else sheet_events
             )
         }
     return client.post(
@@ -191,7 +195,7 @@ def test_xlsx_imports_each_worksheet_to_its_selected_event(client):
         client,
         workbook,
         "records.xlsx",
-        sheet_event_ids={"First harvest": 1, "Other harvest": 2},
+        sheet_events={"First harvest": FIRST_EVENT, "Other harvest": SECOND_EVENT},
     )
     assert response.status_code == 200
     records = response.json()["records"]
@@ -216,7 +220,7 @@ def test_xlsx_can_skip_non_harvest_worksheets(client):
         client,
         workbook,
         "records.xlsx",
-        sheet_event_ids={"First harvest": 1, "Other harvest": None},
+        sheet_events={"First harvest": FIRST_EVENT, "Other harvest": None},
     )
     assert response.status_code == 200
     assert [record["plot_number"] for record in response.json()["records"]] == ["A-1"]
@@ -232,7 +236,7 @@ def test_xlsx_rejects_invalid_second_worksheet_without_saving_first(client, data
         client,
         workbook,
         "records.xlsx",
-        sheet_event_ids={"First harvest": 1, "Other harvest": 2},
+        sheet_events={"First harvest": FIRST_EVENT, "Other harvest": SECOND_EVENT},
     )
     assert response.status_code == 400
     assert "Other harvest: Row 2" in response.json()["detail"]
@@ -248,7 +252,7 @@ def test_xlsx_requires_a_mapping_for_each_worksheet(client):
         client,
         workbook,
         "records.xlsx",
-        sheet_event_ids={"First harvest": 1},
+        sheet_events={"First harvest": FIRST_EVENT},
     )
     assert response.status_code == 400
     assert response.json()["detail"] == "Choose an event or skip each worksheet"
@@ -261,6 +265,7 @@ def test_xlsx_summary_reports_zero_records_for_a_header_only_sheet(client):
         "records": [],
         "imported_sheets": [{"name": "First harvest", "record_count": 0}],
         "skipped_sheets": [],
+        "created_events": [],
     }
 
 
@@ -274,13 +279,13 @@ def test_xlsx_worksheet_preview_lists_every_tab(client):
         files={"file": ("records.xlsx", workbook, "application/octet-stream")},
     )
     assert response.status_code == 200
-    assert response.json() == ["First harvest", "Other harvest"]
+    assert [sheet["name"] for sheet in response.json()] == ["First harvest", "Other harvest"]
 
 
 @pytest.mark.parametrize("rows, message", [
     ([], "header row"),
     ([["dynamic_data"], ["{}"]], "Missing required column: plot_number"),
-    ([["plot_number", "plot_number"], ["A-1", "A-2"]], "must not be repeated"),
+    ([["plot_number", "plot_number"], ["A-1", "A-2"]], "plot_number appears twice with different values"),
     ([["plot_number", "dynamic_data"], ["A-1", "{}"], [], ["A-2", "bad"]], "Row 4"),
     ([["plot_number", "dynamic_data"], ["A-1", "[]"]], "Row 2"),
     ([["plot_number", "dynamic_data"], [None, '{"count": 1}']], "Row 2"),
@@ -319,9 +324,8 @@ def test_csv_validation_does_not_save_partial_data(client, database):
     assert database.scalar(select(func.count()).select_from(HarvestRecord)) == 0
 
 
-@pytest.mark.parametrize("filename", ["records.csv", "records.xlsx"])
-def test_upload_requires_an_existing_event(client, filename):
-    response = _upload(client, b"", filename, event_id=999)
+def test_csv_upload_requires_an_existing_event(client):
+    response = _upload(client, b"", event_id=999)
     assert response.status_code == 404
     assert response.json()["detail"] == "Harvest event not found"
 
@@ -386,7 +390,7 @@ def test_upload_combines_columns_with_dynamic_data(client):
 
 @pytest.mark.parametrize("filename", ["records.csv", "records.xlsx"])
 @pytest.mark.parametrize("rows, message", [
-    ([["plot_number", "weight", "weight "], ["A-1", "1", "2"]], "must not be repeated: weight"),
+    ([["plot_number", "weight", "weight "], ["A-1", "1", "2"]], "Row 2: weight appears twice with different values"),
     ([["plot_number", "_source"], ["A-1", "x"]], "must not start with _: _source"),
     ([["plot_number", "weight"], ["A-1", "1"], ["A-2", "NaN"]], "Row 3: weight: NaN"),
     ([["plot_number", "weight"], ["A-1", "-Infinity"]], "Row 2: weight: -Infinity"),
@@ -394,8 +398,6 @@ def test_upload_combines_columns_with_dynamic_data(client):
     ([["plot_number", "sizes"], ["A-1", "[NaN]"]], "Row 2: sizes: NaN"),
     ([["plot_number", "dynamic_data"], ["A-1", '{"weight": NaN}']], "Row 2: NaN"),
     ([["plot_number", "weight", "dynamic_data"], ["A-1", "1", '{"weight": 2}']], "Row 2: weight is in both"),
-    ([["plot_number", ""], ["A-1", "12.5"]], "Row 2: column 2 has a value but no column name"),
-    ([["plot_number"], ["A-1", "12.5"]], "Row 2: column 2 has a value but no column name"),
     ([["plot_number", "weight"], ["", "12.5"]], "Row 2: plot_number is required"),
 ])
 def test_upload_rejects_unclear_measurements_without_saving(client, database, filename, rows, message):
@@ -409,3 +411,95 @@ def test_upload_rejects_unclear_measurements_without_saving(client, database, fi
     assert response.status_code == 400
     assert message in response.json()["detail"]
     assert database.scalar(select(func.count()).select_from(HarvestRecord)) == 0
+
+
+def test_csv_accepts_sn_unnamed_columns_and_matching_repeats(client):
+    response = _upload(client, "SN,weight,,SN\n1,12.5,4,1\n2,9.8,,\n3,,,\n,7,,\n")
+    assert response.status_code == 200
+    records = response.json()["records"]
+    assert [record["plot_number"] for record in records] == ["1", "2", "Row 5"]
+    assert records[0]["dynamic_data"] == {"weight": 12.5, "Column C": 4}
+
+
+def _preview(client, rows):
+    response = client.post(
+        "/api/v1/harvest-records/upload/worksheets",
+        files={"file": ("records.xlsx", make_xlsx(rows), "application/octet-stream")},
+    )
+    assert response.status_code == 200
+    return response.json()[0]
+
+
+def test_worksheet_preview_finds_locations_and_dates(client):
+    sheet = _preview(client, [
+        ["SN", "Genotypes", "Location", "Date of harvest"],
+        [1, "G1", "High tunnel", date(2026, 7, 27)],
+        [2, "G2", "High Tunnel ", "2026-07-28"],
+        [3, "G3", None, None],
+        [4, None, None, None],
+    ])
+    assert sheet == {
+        "name": "First harvest",
+        "plot_column": "SN",
+        "field_names": ["High tunnel"],
+        "harvest_dates": ["2026-07-27", "2026-07-28"],
+        "rows_without_field": 1,
+        "rows_without_date": 1,
+    }
+
+
+def test_worksheet_preview_reports_a_missing_plot_column(client):
+    assert _preview(client, [["Date", "Sample"], ["x", "y"]])["plot_column"] is None
+
+
+def test_xlsx_creates_missing_events_from_each_row(client, database):
+    workbook = make_xlsx([
+        ["SN", "Location", "Date of harvest", "weight"],
+        [1, "High tunnel", date(2026, 7, 27), 5],
+        [2, "High Tunnel ", date(2026, 7, 28), 6],
+        [3, "lexington", date(2026, 10, 23), 7],
+    ])
+    response = _upload(client, workbook, "records.xlsx", sheet_events={"First harvest": {}})
+    assert response.status_code == 200
+    body = response.json()
+    assert [(event["field_name"], event["harvest_date"]) for event in body["created_events"]] == [
+        ("High tunnel", "2026-07-27"), ("High tunnel", "2026-07-28"),
+    ]
+    assert body["records"][2]["harvest_event_id"] == 1
+    assert len({record["harvest_event_id"] for record in body["records"]}) == 3
+    assert database.scalar(select(func.count()).select_from(Field)) == 2
+
+
+def test_xlsx_uses_the_chosen_event_for_every_row(client):
+    workbook = make_xlsx([["SN", "Location", "weight"], [1, "open field", 5], [2, None, 6]])
+    response = _upload(client, workbook, "records.xlsx")
+    assert response.status_code == 200
+    assert [record["harvest_event_id"] for record in response.json()["records"]] == [1, 1]
+    assert response.json()["created_events"] == []
+
+
+@pytest.mark.parametrize("sheet_event, message", [
+    ({"harvest_date": "2026-10-23"}, "First harvest: Row 2: no location"),
+    ({"field_name": "New field"}, "First harvest: Row 2: no harvest date"),
+    ({"field_name": "New field", "harvest_date": "Oct 23"}, "valid location and date"),
+])
+def test_xlsx_rejects_rows_without_an_event(client, database, sheet_event, message):
+    workbook = make_xlsx([["SN", "weight"], [1, 5]])
+    response = _upload(client, workbook, "records.xlsx", sheet_events={"First harvest": sheet_event})
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+    assert database.scalar(select(func.count()).select_from(Field)) == 1
+
+
+def test_xlsx_does_not_choose_between_events_on_the_same_day(client, database):
+    database.add(HarvestEvent(id=3, field_id=1, harvest_date=date(2026, 10, 23), harvest_number=2))
+    database.commit()
+    workbook = make_xlsx([
+        ["SN", "Location", "Date of harvest", "weight"],
+        [1, "New field", date(2026, 7, 27), 5],
+        [2, "Lexington", date(2026, 10, 23), 6],
+    ])
+    response = _upload(client, workbook, "records.xlsx", sheet_events={"First harvest": {}})
+    assert response.status_code == 400
+    assert "more than one harvest event" in response.json()["detail"]
+    assert database.scalar(select(func.count()).select_from(Field)) == 1
