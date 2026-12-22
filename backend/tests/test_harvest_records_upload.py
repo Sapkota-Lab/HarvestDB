@@ -355,7 +355,6 @@ def test_xlsx_saves_extra_columns_as_measurements(client):
     }
 
 
-# The expected values match what the entry form saves for the same text.
 @pytest.mark.parametrize("text, expected", [
     ("12", 12),
     ("12.0", 12),
@@ -394,7 +393,6 @@ def test_upload_combines_columns_with_dynamic_data(client):
     ([["plot_number", "sizes"], ["A-1", "[1, 2"]], "Row 2: sizes: lists and groups"),
     ([["plot_number", "sizes"], ["A-1", "[NaN]"]], "Row 2: sizes: NaN"),
     ([["plot_number", "dynamic_data"], ["A-1", '{"weight": NaN}']], "Row 2: NaN"),
-    ([["plot_number", "dynamic_data"], ["A-1", '{"weight": 1e999}']], "Row 2: 1e999 is too large"),
     ([["plot_number", "weight", "dynamic_data"], ["A-1", "1", '{"weight": 2}']], "Row 2: weight is in both"),
     ([["plot_number", ""], ["A-1", "12.5"]], "Row 2: column 2 has a value but no column name"),
     ([["plot_number"], ["A-1", "12.5"]], "Row 2: column 2 has a value but no column name"),

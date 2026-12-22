@@ -9,7 +9,6 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Every measurement name found in the imported records, without repeats.
 function importedMeasurements(records) {
   const names = records.flatMap((record) => Object.keys(record.dynamic_data ?? {}));
   return [...new Set(names)].filter((name) => !isMetadataKey(name));

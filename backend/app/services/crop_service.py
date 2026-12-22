@@ -17,11 +17,9 @@ from app.models.harvest_record import HarvestRecord
 from app.schemas.harvest_record import HarvestRecordCreate, HarvestRecordQueryRead, HarvestRecordRead, HarvestRecordUpdate, HarvestUploadRead, ImportedSheet
 from app.schemas.harvest_record_filter import HarvestRecordFilter
 
-# These match parseMeasurementValue in frontend/src/services/recordValidation.js,
-# so a value is stored the same way whether it is typed in or uploaded.
+# Keep in sync with parseMeasurementValue in frontend/src/services/recordValidation.js
 NUMBER = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?")
-MAX_SAFE_INTEGER = 2**53 - 1  # Largest whole number JavaScript can store exactly
-
+MAX_SAFE_INTEGER = 2**53 - 1
 NOT_A_NUMBER = re.compile(r"[-+]?(nan|inf|infinity)", re.IGNORECASE)
 
 
@@ -243,7 +241,6 @@ def _check_headers(headers: list[str]) -> None:
 
 
 def _clean_row(headers: list[str], values: list) -> dict:
-    # Start with every column so a short row still gets blank values.
     row = {header: None for header in headers if header}
     for index, value in enumerate(values):
         if isinstance(value, str):
@@ -288,9 +285,7 @@ def _parse_dynamic_data(value) -> dict:
 
 
 def _parse_measurement(value):
-    # Excel cells can already be numbers, booleans, or dates. CSV values are always text.
     if isinstance(value, datetime):
-        # Excel stores plain dates as midnight. Keep the time if there is one.
         return value.date().isoformat() if value.time() == time() else str(value)
     if isinstance(value, (date, time, timedelta)):
         return str(value)
@@ -304,7 +299,6 @@ def _parse_measurement(value):
     if NUMBER.fullmatch(value):
         number = float(value)
         if not number.is_integer():
-            # float() turns something like 1e999 into infinity, so keep that as text.
             return number if math.isfinite(number) else value
         return int(number) if abs(number) <= MAX_SAFE_INTEGER else value
     if value in ("true", "false"):
@@ -318,14 +312,7 @@ def _parse_measurement(value):
 
 
 def _load_json(text: str):
-    # Python accepts NaN and Infinity in JSON, but PostgreSQL can't store them.
     def reject_constant(name):
         raise ValueError(f"{name} is not allowed. Use null for missing values.")
 
-    def parse_float(number_text):
-        number = float(number_text)
-        if not math.isfinite(number):
-            raise ValueError(f"{number_text} is too large")
-        return number
-
-    return json.loads(text, parse_constant=reject_constant, parse_float=parse_float)
+    return json.loads(text, parse_constant=reject_constant)

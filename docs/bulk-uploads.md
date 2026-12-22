@@ -1,6 +1,6 @@
 # Bulk uploads
 
-The upload form accepts `.csv` and `.xlsx` files. The first row must contain column names, and one of them must be `plot_number`. Every other column is saved as a measurement, using the column name as the measurement name:
+The upload form accepts `.csv` and `.xlsx` files. `plot_number` is required, and every other column is saved as a measurement:
 
 ```csv
 plot_number,weight,fruit_count
@@ -8,29 +8,12 @@ A-1,12.5,14
 A-2,9.8,
 ```
 
-## How values are saved
-
-Values are saved the same way as in the entry form:
-
-- Numbers are saved as numbers. Codes with leading zeros, such as `007`, and numbers too large to store exactly stay as text.
-- `true` and `false` are saved as yes/no values.
-- Values starting with `[` or `{` are read as JSON lists and groups.
-- Blank cells are saved as empty measurements.
-- Excel dates are saved as `YYYY-MM-DD`. If a cell also has a time, the time is kept.
-
-An upload is rejected if:
-
-- A column name is repeated or starts with `_`. Those names are reserved for import details.
-- A value sits in a column that has no name.
-- A value is `NaN` or `Infinity`. Leave missing values blank instead.
-
-Every named column is imported, including ones like `record_id` and `field_name` in a file exported from HarvestDB. Remove any columns you don't want saved as measurements.
-
-## The `dynamic_data` column
-
-Files can also have a `dynamic_data` column containing a JSON object, such as `{"weight": 12.5, "count": 3}`. It can be used along with regular measurement columns, but the same name can't be in both places for one row.
-
-## Uploading
+- Leave missing values blank. `NaN` and `Infinity` are rejected.
+- Column names can't repeat or start with `_`, and every value needs a column name.
+- Codes with leading zeros, such as `007`, stay as text.
+- Excel dates are saved as `YYYY-MM-DD`.
+- An optional `dynamic_data` column can hold more measurements as a JSON object, such as `{"weight": 12.5}`. A name can't be in both places for the same row.
+- Remove columns like `record_id` before uploading a file exported from HarvestDB, or they will be saved as measurements.
 
 Uploads use `POST /api/v1/harvest-records/upload?harvest_event_id={harvest_event_id}`. The harvest event must already exist. Empty rows are skipped.
 
