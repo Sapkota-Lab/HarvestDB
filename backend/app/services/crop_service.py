@@ -1,15 +1,26 @@
 import csv
 import io
 import json
+import math
+import re
+from datetime import date, datetime, time, timedelta
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
-from pydantic import ValidationError
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy.orm import Session
 
 from app.models.field import Field
 from app.models.harvest_event import HarvestEvent
 from app.models.harvest_record import HarvestRecord
-from app.schemas.harvest_record import HarvestRecordCreate, HarvestRecordQueryRead, HarvestRecordRead, HarvestRecordUpdate
+from app.schemas.harvest_record import HarvestRecordCreate, HarvestRecordQueryRead, HarvestRecordRead, HarvestRecordUpdate, HarvestUploadRead, ImportedSheet
 from app.schemas.harvest_record_filter import HarvestRecordFilter
+
+# Keep in sync with parseMeasurementValue in frontend/src/services/recordValidation.js
+NUMBER = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?")
+MAX_SAFE_INTEGER = 2**53 - 1
+NOT_A_NUMBER = re.compile(r"[-+]?(nan|inf|infinity)", re.IGNORECASE)
 
 
 class CropService:
@@ -56,31 +67,109 @@ class CropService:
         return True
 
     def import_csv(self, db: Session, csv_text: str, harvest_event_id: int) -> list[HarvestRecordRead]:
-        reader = csv.DictReader(io.StringIO(csv_text))
-        if not reader.fieldnames:
+        reader = csv.reader(io.StringIO(csv_text))
+        headers = [header.strip() for header in next(reader, [])]
+        if not any(headers):
             raise ValueError("CSV file must include a header row")
+        _check_headers(headers)
 
-        required_columns = {"plot_number"}
-        missing_columns = required_columns - set(reader.fieldnames)
-        if missing_columns:
-            missing_column_names = ", ".join(sorted(missing_columns))
-            raise ValueError(f"Missing required column: {missing_column_names}")
+        records = self._build_records(headers, enumerate(reader, start=2), harvest_event_id)
+        db.add_all(records)
+        db.commit()
+        return [_to_read(record) for record in records]
 
+    def list_xlsx_worksheets(self, raw: bytes) -> list[str]:
+        workbook = None
+        try:
+            workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=False)
+            if not workbook.worksheets:
+                raise ValueError("XLSX file must contain a worksheet")
+            return [sheet.title for sheet in workbook.worksheets]
+        except (BadZipFile, InvalidFileException, ParseError, KeyError, EOFError, OSError) as exc:
+            raise ValueError("Could not read XLSX file. Upload a valid, unencrypted .xlsx workbook.") from exc
+        finally:
+            if workbook is not None:
+                workbook.close()
+
+    def import_xlsx(
+        self, db: Session, raw: bytes, sheet_event_ids: dict[str, int | None]
+    ) -> HarvestUploadRead:
+        workbook = None
+        try:
+            workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=False)
+            if not workbook.worksheets:
+                raise ValueError("XLSX file must contain a worksheet")
+
+            sheet_names = [sheet.title for sheet in workbook.worksheets]
+            if set(sheet_event_ids) != set(sheet_names):
+                raise ValueError("Choose an event or skip each worksheet")
+
+            imported_sheets = []
+            skipped_sheets = []
+            records = []
+            for sheet in workbook.worksheets:
+                harvest_event_id = sheet_event_ids[sheet.title]
+                if harvest_event_id is None:
+                    skipped_sheets.append(sheet.title)
+                    continue
+
+                rows = sheet.iter_rows()
+                header_cells = next(rows, ())
+                headers = [
+                    str(cell.value).strip() if cell.value is not None else ""
+                    for cell in header_cells
+                ]
+                if not any(headers):
+                    raise ValueError(f"{sheet.title}: worksheet must include a header row")
+
+                def worksheet_rows():
+                    for row_number, cells in enumerate(rows, start=2):
+                        if any(cell.data_type == "f" for cell in cells):
+                            raise ValueError(
+                                f"Row {row_number}: replace formulas with values before uploading"
+                            )
+                        if any(cell.data_type == "e" for cell in cells):
+                            raise ValueError(
+                                f"Row {row_number}: fix Excel cell errors before uploading"
+                            )
+                        yield row_number, [cell.value for cell in cells]
+
+                try:
+                    _check_headers(headers)
+                    sheet_records = self._build_records(headers, worksheet_rows(), harvest_event_id)
+                except ValueError as exc:
+                    raise ValueError(f"{sheet.title}: {exc}") from exc
+
+                records.extend(sheet_records)
+                imported_sheets.append(
+                    ImportedSheet(name=sheet.title, record_count=len(sheet_records))
+                )
+
+            db.add_all(records)
+            db.commit()
+            return HarvestUploadRead(
+                records=[_to_read(record) for record in records],
+                imported_sheets=imported_sheets,
+                skipped_sheets=skipped_sheets,
+            )
+        except (BadZipFile, InvalidFileException, ParseError, KeyError, EOFError, OSError) as exc:
+            raise ValueError("Could not read XLSX file. Upload a valid, unencrypted .xlsx workbook.") from exc
+        finally:
+            if workbook is not None:
+                workbook.close()
+
+    def _build_records(
+        self, headers: list[str], rows, harvest_event_id: int
+    ) -> list[HarvestRecord]:
         records: list[HarvestRecord] = []
-
-        for line_number, row in enumerate(reader, start=2):
+        for row_number, values in rows:
             try:
-                data = _clean_row(row)
-                dynamic_data = data.get("dynamic_data")
-                if dynamic_data is None:
-                    data.pop("dynamic_data", None)
-                else:
-                    data["dynamic_data"] = json.loads(dynamic_data)
-                payload = HarvestRecordCreate(**data)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"Row {line_number}: dynamic_data must be valid JSON") from exc
-            except ValidationError as exc:
-                raise ValueError(f"Row {line_number}: {exc}") from exc
+                row = _clean_row(headers, values)
+                if all(value is None for value in row.values()):
+                    continue
+                payload = _row_to_payload(row)
+            except ValueError as exc:
+                raise ValueError(f"Row {row_number}: {exc}") from exc
 
             records.append(
                 HarvestRecord(
@@ -89,10 +178,7 @@ class CropService:
                     dynamic_data=payload.dynamic_data,
                 )
             )
-
-        db.add_all(records)
-        db.commit()
-        return [_to_read(record) for record in records]
+        return records
 
     def list_records(
         self, db: Session, filters: HarvestRecordFilter
@@ -140,12 +226,93 @@ def _to_read(record: HarvestRecord) -> HarvestRecordRead:
     )
 
 
-def _clean_row(row: dict) -> dict:
-    cleaned = {}
-    for key, value in row.items():
-        if key is None:
-            continue
+def _check_headers(headers: list[str]) -> None:
+    named_headers = [header for header in headers if header]
+    if "plot_number" not in named_headers:
+        raise ValueError("Missing required column: plot_number")
+
+    repeated = sorted({header for header in named_headers if named_headers.count(header) > 1})
+    if repeated:
+        raise ValueError(f"Column names must not be repeated: {', '.join(repeated)}")
+
+    reserved = [header for header in named_headers if header.startswith("_")]
+    if reserved:
+        raise ValueError(f"Column names must not start with _: {', '.join(reserved)}")
+
+
+def _clean_row(headers: list[str], values: list) -> dict:
+    row = {header: None for header in headers if header}
+    for index, value in enumerate(values):
         if isinstance(value, str):
             value = value.strip()
-        cleaned[key] = value or None
-    return cleaned
+        if value is None or value == "":
+            continue
+        header = headers[index] if index < len(headers) else ""
+        if not header:
+            raise ValueError(f"column {index + 1} has a value but no column name")
+        row[header] = value
+    return row
+
+
+def _row_to_payload(row: dict) -> HarvestRecordCreate:
+    measurements = dict(row)
+    plot_number = measurements.pop("plot_number")
+    if plot_number is None:
+        raise ValueError("plot_number is required")
+
+    dynamic_data = _parse_dynamic_data(measurements.pop("dynamic_data", None))
+    for name, value in measurements.items():
+        if name in dynamic_data:
+            raise ValueError(f"{name} is in both its own column and dynamic_data")
+        try:
+            dynamic_data[name] = _parse_measurement(value)
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from exc
+
+    return HarvestRecordCreate(plot_number=str(plot_number), dynamic_data=dynamic_data)
+
+
+def _parse_dynamic_data(value) -> dict:
+    if value is None:
+        return {}
+    try:
+        data = _load_json(str(value))
+    except json.JSONDecodeError as exc:
+        raise ValueError("dynamic_data must be valid JSON") from exc
+    if not isinstance(data, dict):
+        raise ValueError("dynamic_data must be a JSON object")
+    return data
+
+
+def _parse_measurement(value):
+    if isinstance(value, datetime):
+        return value.date().isoformat() if value.time() == time() else str(value)
+    if isinstance(value, (date, time, timedelta)):
+        return str(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("NaN and Infinity are not allowed. Leave missing values blank.")
+    if not isinstance(value, str):
+        return value
+
+    if NOT_A_NUMBER.fullmatch(value):
+        raise ValueError(f"{value} is not allowed. Leave missing values blank.")
+    if NUMBER.fullmatch(value):
+        number = float(value)
+        if not number.is_integer():
+            return number if math.isfinite(number) else value
+        return int(number) if abs(number) <= MAX_SAFE_INTEGER else value
+    if value in ("true", "false"):
+        return value == "true"
+    if value.startswith(("[", "{")):
+        try:
+            return _load_json(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError("lists and groups must be valid JSON, such as [1, 2]") from exc
+    return value
+
+
+def _load_json(text: str):
+    def reject_constant(name):
+        raise ValueError(f"{name} is not allowed. Use null for missing values.")
+
+    return json.loads(text, parse_constant=reject_constant)
