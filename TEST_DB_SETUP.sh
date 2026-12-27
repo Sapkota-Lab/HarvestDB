@@ -14,6 +14,11 @@ if ! command -v docker >/dev/null 2>&1; then
 	exit 1
 fi
 
+if ! python -c "import alembic" >/dev/null 2>&1; then
+	echo "Activate the backend virtual environment and install its requirements, then rerun this script." >&2
+	exit 1
+fi
+
 compose() {
 	docker compose --file "$COMPOSE_FILE" "$@"
 }
@@ -47,7 +52,11 @@ echo "Resetting the test tables..."
 psql -c 'DROP TABLE IF EXISTS record_images, harvest_records, harvest_events, fields CASCADE;'
 
 echo "Initializing the database..."
-psql < "$DB_TESTING_DIR/initializeDB.sql"
+psql -c 'DROP TABLE IF EXISTS alembic_version;'
+(
+	cd "$SCRIPT_DIR/backend"
+	DATABASE_URL="postgresql+psycopg://myuser:testing_password@localhost:5432/testing_db" python -m alembic upgrade head
+)
 
 echo "Running test queries..."
 psql < "$DB_TESTING_DIR/testDBQuery.sql"

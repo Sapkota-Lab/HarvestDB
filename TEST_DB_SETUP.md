@@ -7,6 +7,7 @@ This project uses Docker to create a local PostgreSQL database for testing. The 
 Install or enable the following before running the setup:
 
 - Docker Desktop
+- The backend virtual environment and `backend/.env`, set up as described in the [README](README.md)
 - Windows Users
     - WSL (Windows Subsystem for Linux)
     - A WSL distribution, such as Ubuntu
@@ -30,7 +31,7 @@ docker compose version
 
 ## Automated Setup
 
-From the project root, run the shell script:
+From the project root, with the backend virtual environment active, run the shell script:
 
 ```bash
 cd /mnt/c/Users/<username>/OneDrive/Desktop/Git/CropCapture
@@ -41,8 +42,8 @@ The `TEST_DB_SETUP.sh` script packs the complete setup process into one command.
 
 1. Starts or recreates the PostgreSQL Docker service using `db_testing/docker-compose.yml`.
 2. Waits for PostgreSQL to become ready.
-3. Resets the existing `testDB` table, if one exists.
-4. Runs `db_testing/initializeDB.sql` to create the test database table structure.
+3. Drops the existing field and harvest tables, including their data.
+4. Runs the migrations in `backend/migrations/` to create the tables.
 5. Runs `db_testing/testDBQuery.sql` to insert and query test data.
 6. Runs `db_testing/DBInfoPrint.sql` to print the database contents.
 
@@ -61,7 +62,6 @@ The database data is stored in a Docker volume named `pgdata`, so it can survive
 
 The SQL files are stored in the `db_testing` directory:
 
-- `initializeDB.sql` creates the tables and database structure needed for testing.
 - `testDBQuery.sql` adds sample test data and runs test queries.
 - `DBInfoPrint.sql` displays the current database contents.
 
