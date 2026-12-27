@@ -5,10 +5,13 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 import { createServer } from "vite";
 
+import "./browserGlobals.js";
+
 let server;
 let CropRecordForm;
 let FieldEntryPage;
 let CsvUploadForm;
+let QueryPage;
 
 before(async () => {
   server = await createServer({
@@ -17,6 +20,7 @@ before(async () => {
   });
   CropRecordForm = (await server.ssrLoadModule("/src/components/CropRecordForm.jsx")).default;
   FieldEntryPage = (await server.ssrLoadModule("/src/pages/FieldEntryPage.jsx")).default;
+  QueryPage = (await server.ssrLoadModule("/src/pages/QueryPage.jsx")).default;
   CsvUploadForm = (await server.ssrLoadModule("/src/components/CsvUploadForm.jsx")).default;
 });
 
@@ -78,12 +82,12 @@ test("invalid entries focus the first error without calling the API", async (t) 
   let calls = 0;
   let focused;
   const view = await render(t, CropRecordForm, { onSubmit: () => { calls++; } });
-  change(view, "dynamic_data", "[]");
+  change(view, "measurement_value_0", "12");
   await act(async () => { await submit(view, (name) => { focused = name; }); });
   assert.equal(calls, 0);
   assert.equal(focused, "plot_number");
   assert.equal(view.root.findByProps({ name: "plot_number" }).props["aria-invalid"], true);
-  assert.equal(view.root.findByProps({ name: "dynamic_data" }).props["aria-invalid"], true);
+  assert.equal(view.root.findByProps({ name: "measurement_key_0" }).props["aria-invalid"], true);
 });
 
 test("failed submissions retain inputs and allow a successful retry", async (t) => {
@@ -92,16 +96,17 @@ test("failed submissions retain inputs and allow a successful retry", async (t) 
     if (fail) throw new Error("Harvest event not found");
   } });
   change(view, "plot_number", " P-1 ");
-  change(view, "dynamic_data", '{"weight":12.5}');
+  change(view, "measurement_key_0", "weight");
+  change(view, "measurement_value_0", "12.5");
   await act(async () => { await submit(view); });
   assert.equal(view.root.findByProps({ role: "alert" }).children[0], "Harvest event not found");
   assert.equal(view.root.findByProps({ name: "plot_number" }).props.value, " P-1 ");
-  assert.equal(view.root.findByProps({ name: "dynamic_data" }).props.value, '{"weight":12.5}');
+  assert.equal(view.root.findByProps({ name: "measurement_value_0" }).props.value, "12.5");
   assert.equal(view.root.findByProps({ type: "submit" }).props.disabled, false);
   fail = false;
   await act(async () => { await submit(view); });
   assert.equal(view.root.findByProps({ name: "plot_number" }).props.value, "");
-  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Record saved.");
+  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Plot P-1 saved.");
 });
 
 test("editing uses the same validation and blocks duplicate submissions", async (t) => {
@@ -114,18 +119,18 @@ test("editing uses the same validation and blocks duplicate submissions", async 
     onCancelEdit() {},
     onSubmit: (value) => { calls++; payload = value; return pending; }
   });
-  assert.equal(view.root.findByProps({ type: "submit" }).children[0], "Update Record");
-  change(view, "dynamic_data", "null");
+  assert.equal(view.root.findByProps({ type: "submit" }).children[0], "Update record");
+  change(view, "measurement_value_0", "[3");
   await act(async () => { await submit(view); });
   assert.equal(calls, 0);
-  change(view, "dynamic_data", '{"count":4}');
+  change(view, "measurement_value_0", "4");
   let saving;
   act(() => { saving = submit(view); });
   await act(async () => { await submit(view); });
   assert.equal(calls, 1);
   assert.deepEqual(payload, { plot_number: "P-7", dynamic_data: { count: 4 } });
   assert.equal(view.root.findByProps({ type: "submit" }).props.disabled, true);
-  assert.equal(view.root.findByProps({ type: "button" }).props.disabled, true);
+  assert.ok(view.root.findAllByProps({ type: "button" }).every((button) => button.props.disabled));
   await act(async () => { resolve(); await saving; });
   assert.equal(view.root.findByProps({ role: "status" }).children[0], "Record updated.");
 });
@@ -153,7 +158,7 @@ test("the entry page propagates save failures and distinguishes refresh failures
   failSave = false;
   failRefresh = true;
   await act(async () => { await submit(form); });
-  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Record saved.");
+  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Plot P-1 saved.");
   assert.match(view.root.findByProps({ className: "form-error" }).children[0], /saved, but the list could not refresh/);
 });
 
@@ -175,13 +180,13 @@ test("the entry page preserves edit mode after a rejected update", async (t) => 
   act(() => {
     view.root.findAllByType("button").find((button) => button.children[0] === "Edit").props.onClick();
   });
-  change(view, "dynamic_data", '{"count":4}');
+  change(view, "measurement_value_0", "4");
   const form = view.root.findByType(CropRecordForm);
   await act(async () => { await submit(form); });
   assert.match(updateUrl, /harvest-records\/7$/);
   assert.equal(view.root.findByProps({ role: "alert" }).children[0], "Update rejected");
-  assert.equal(view.root.findByProps({ name: "dynamic_data" }).props.value, '{"count":4}');
-  assert.equal(form.findByProps({ type: "submit" }).children[0], "Update Record");
+  assert.equal(view.root.findByProps({ name: "measurement_value_0" }).props.value, "4");
+  assert.equal(form.findByProps({ type: "submit" }).children[0], "Update record");
   failUpdate = false;
   await act(async () => { await submit(form); });
   assert.equal(view.root.findByProps({ role: "status" }).children[0], "Record updated.");
@@ -312,4 +317,81 @@ test("failed event creation keeps the form values for retry", async (t) => {
   fail = false;
   await act(async () => { await createEvent(); });
   assert.equal(view.root.findByProps({ name: "harvest_event_id" }).props.value, "3");
+});
+
+test("saving keeps measurement names for the next plot unless turned off", async (t) => {
+  const view = await render(t, CropRecordForm, { onSubmit: async () => {} });
+  const enter = async (plot) => {
+    change(view, "plot_number", plot);
+    change(view, "measurement_key_0", "weight");
+    change(view, "measurement_value_0", "3");
+    await act(async () => { await submit(view); });
+  };
+  await enter("P-1");
+  assert.equal(view.root.findByProps({ name: "measurement_key_0" }).props.value, "weight");
+  assert.equal(view.root.findByProps({ name: "measurement_value_0" }).props.value, "");
+  act(() => view.root.findByProps({ name: "keep_names" }).props.onChange({ target: { checked: false } }));
+  await enter("P-2");
+  assert.equal(view.root.findByProps({ name: "measurement_key_0" }).props.value, "");
+});
+
+test("measurement rows can be added, filled from the event, and removed", async (t) => {
+  let payload;
+  const view = await render(t, CropRecordForm, {
+    suggestedKeys: ["weight", "count"],
+    onSubmit: async (value) => { payload = value; }
+  });
+  act(() => click(view, "Add names used in this event (2)"));
+  act(() => click(view, "Add measurement"));
+  change(view, "plot_number", "P-1");
+  change(view, "measurement_value_1", "8");
+  change(view, "measurement_key_2", "note");
+  change(view, "measurement_value_2", "ripe");
+  act(() => view.root.findByProps({ "aria-label": "Remove weight" }).props.onClick());
+  await act(async () => { await submit(view); });
+  assert.deepEqual(payload, { plot_number: "P-1", dynamic_data: { count: 8, note: "ripe" } });
+});
+
+test("a failed edit on Query Records keeps the form open with the error, then succeeds on retry", async (t) => {
+  let fail = true;
+  const record = { id: 7, plot_number: "P-7", dynamic_data: { count: 3 } };
+  mockFetch(t, async (_url, options) => {
+    if (options?.method === "PATCH") return fail ? response({ detail: "Update rejected" }, 400) : response(record);
+    return response({ records: [record], total: 1, page: 1, total_pages: 1 });
+  });
+  const view = await render(t, QueryPage);
+  act(() => click(view, "Edit"));
+  change(view, "measurement_value_0", "4");
+  const save = () => act(async () => { await submit(view.root.findByType(CropRecordForm)); });
+  await save();
+  assert.equal(view.root.findByProps({ role: "alert" }).children[0], "Update rejected");
+  assert.equal(view.root.findAllByProps({ role: "status" }).length, 0);
+  assert.equal(view.root.findByProps({ name: "measurement_value_0" }).props.value, "4");
+  fail = false;
+  await save();
+  assert.equal(view.root.findAllByType(CropRecordForm).length, 0);
+  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Plot P-7 updated.");
+});
+
+test("warns about a plot already recorded in the event without blocking the save", async (t) => {
+  const payloads = [];
+  const props = {
+    existingRecords: [{ id: 7, plot_number: "P-7" }, { id: 8, plot_number: "P-8" }],
+    onSubmit: async (value) => { payloads.push(value); },
+    onCancelEdit() {}
+  };
+  const warnings = (view) => view.root.findAllByProps({ className: "field-warning" });
+  const view = await render(t, CropRecordForm, props);
+  change(view, "plot_number", "P-9");
+  assert.equal(warnings(view).length, 0);
+  change(view, "plot_number", " p-7 ");
+  assert.match(warnings(view)[0].children[0], /Plot P-7 already has a record .*#7/);
+  await act(async () => { await submit(view); });
+  assert.equal(payloads[0].plot_number, "p-7");
+  assert.equal(warnings(view).length, 0);
+
+  const editing = await render(t, CropRecordForm, { ...props, record: { id: 7, plot_number: "P-7", dynamic_data: {} } });
+  assert.equal(warnings(editing).length, 0);
+  change(editing, "plot_number", "P-8");
+  assert.equal(warnings(editing).length, 1);
 });
