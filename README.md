@@ -4,14 +4,16 @@ HarvestDB (CropCapture) is a web application for agricultural field data collect
 
 ## Features
 
+- Log in with an email and password.
 - Create and list fields and harvest events.
 - Create, query, update, and delete harvest records.
 - Filter and paginate harvest-record queries.
-- Import harvest records from CSV.
+- Import harvest records from CSV and Excel (`.xlsx`) files. Excel uploads can create missing fields and harvest events. See [Bulk uploads](docs/bulk-uploads.md).
 - Attach images to harvest records.
 - Export harvest records as CSV.
+- Track seed inventory.
 
-Authentication is not implemented yet; the login endpoint is a placeholder.
+There is no public sign-up. Accounts are created with a script, as described in [AUTHENTICATION.md](AUTHENTICATION.md).
 
 ## Running Locally
 
@@ -42,10 +44,28 @@ Create `backend/.env`. The settings below point both database connections at the
 ```env
 DATABASE_URL=postgresql+psycopg://myuser:testing_password@localhost:5432/testing_db
 TESTING_DATABASE_URL=postgresql+psycopg://myuser:testing_password@localhost:5432/testing_db
-SECRET_KEY=change-me
+SECRET_KEY=your-generated-key
 BIRD_API_KEY=your-key
 ALERT_EMAIL_TO=you@example.com
 EMAIL_ALERTS=false
+```
+
+Generate a value for `SECRET_KEY`, which signs login tokens:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+The setup script doesn't create the `users` table. Create it once from `backend/`, with the virtual environment active:
+
+```bash
+python -c "from app.db.session import engine; from app.models.user import User; User.__table__.create(bind=engine, checkfirst=True)"
+```
+
+Then add an account to log in with:
+
+```bash
+python -m app.scripts.create_user
 ```
 
 Start the server from the `backend/` directory:
@@ -54,7 +74,7 @@ Start the server from the `backend/` directory:
 uvicorn app.main:app --reload --port 8000
 ```
 
-The API is available at <http://localhost:8000/api/v1>. The root URL redirects to the interactive API documentation at <http://localhost:8000/docs>. `GET /api/v1/health` checks that the API is running; `GET /api/v1/test-db` checks the test database connection.
+The API is available at <http://localhost:8000/api/v1>. The root URL redirects to the interactive API documentation at <http://localhost:8000/docs>. `GET /api/v1/health` checks that the API is running; `GET /api/v1/test-db` checks the test database connection. Both require a login token.
 
 Run backend tests from `backend/` with PostgreSQL running:
 
@@ -74,25 +94,27 @@ npm install
 npm run dev
 ```
 
-The frontend is served at <http://localhost:5173> and uses `http://localhost:8000/api/v1` by default. Set `VITE_API_BASE_URL` in `frontend/.env` to use a different API URL. The backend CORS configuration allows `http://localhost:5173` and `http://127.0.0.1:5173`.
+The frontend is served at <http://localhost:5173> and forwards `/api` requests to `http://localhost:8000`. Set `VITE_BACKEND_URL` in `frontend/.env` to forward them somewhere else, or `VITE_API_BASE_URL` to have the browser call a different API URL directly. Log in with the account you created above. The backend CORS configuration allows `http://localhost:5173` and `http://127.0.0.1:5173`.
 
 Run frontend tests from `frontend/` with `npm test`.
 
 ## API Endpoints
 
-All routes below are prefixed with `/api/v1`.
+All routes below are prefixed with `/api/v1`. Every route except `/auth/login` requires an `Authorization: Bearer <token>` header.
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | API health check |
 | `GET` | `/test-db` | Test-database connection check |
-| `POST` | `/auth/login` | Placeholder; authentication is not implemented |
+| `POST` | `/auth/login` | Check an email and password and return a login token |
+| `GET` | `/auth/me` | Get the logged-in user |
 | `POST`, `GET` | `/fields/` | Create a field; list fields |
 | `POST`, `GET` | `/harvests/` | Create a harvest event (requires `field_id`); list harvest events (optional `field_id`) |
 | `POST` | `/harvest-records/?harvest_event_id={id}` | Create a harvest record |
 | `GET` | `/harvest-records/` | List records with optional `harvest_event_id`, `field_id`, `plot_number`, `harvest_date_from`, and `harvest_date_to` filters; supports `page` and `page_size` |
 | `PATCH`, `DELETE` | `/harvest-records/{record_id}` | Update or delete a harvest record |
-| `POST` | `/harvest-records/upload?harvest_event_id={id}` | Import records from a UTF-8 CSV file and save them |
+| `POST` | `/harvest-records/upload` | Import records from a UTF-8 CSV file (requires `harvest_event_id`) or an XLSX file (requires the `sheet_events` form field); 10 MB limit by default |
+| `POST` | `/harvest-records/upload/worksheets` | List an XLSX file's worksheets with the locations and dates found in each |
 | `POST`, `GET` | `/harvest-records/{record_id}/images` | Upload images to a record; list its images |
 | `GET`, `DELETE` | `/harvest-records/images/{image_id}` | Retrieve or delete an image |
 | `GET` | `/exports/harvest-records.csv` | Export records from the application database as CSV |
@@ -114,10 +136,10 @@ HarvestDB/
 │   │   ├── api/v1/endpoints/  # FastAPI route handlers
 │   │   ├── core/              # Settings, security, and logging
 │   │   ├── db/                # SQLAlchemy base and sessions
-│   │   ├── models/            # Fields, harvest events, records, images, users
+│   │   ├── models/            # Fields, harvest events, records, images, seeds, users
 │   │   ├── schemas/           # API request and response models
+│   │   ├── scripts/           # Account creation and data import
 │   │   └── services/          # Business logic and import/export
-│   ├── scripts/               # Data import utilities
 │   ├── tests/                 # Backend tests
 │   └── requirements.txt
 ├── db_testing/                # PostgreSQL Compose file and SQL setup scripts
@@ -129,6 +151,7 @@ HarvestDB/
 │   │   └── services/
 │   ├── tests/
 │   └── package.json
+├── AUTHENTICATION.md
 ├── TEST_DB_SETUP.md
 └── TEST_DB_SETUP.sh
 ```
@@ -139,5 +162,7 @@ HarvestDB/
 - **Harvest event** belongs to a field and stores the harvest date, optional harvest number, and notes.
 - **Harvest record** belongs to a harvest event and stores a plot number and flexible measurement data in PostgreSQL `JSONB`.
 - **Record image** stores an image and its metadata for a harvest record.
+- **Seed inventory** stores a crop type, variety or breeding line, seed weight and count, and notes. It isn't linked to fields or harvests.
+- **User** stores a login email, a password hash, and whether the account is active.
 
 The harvest event provides the field and date context for each record, while `dynamic_data` holds measurements that may vary by collection or year.
