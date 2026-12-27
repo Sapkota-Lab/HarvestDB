@@ -1,4 +1,6 @@
-from bird import APIError, Bird
+from html import escape
+
+from bird import Bird, BirdError
 from app.core.config import settings
 import logging
 from datetime import datetime, timedelta, timezone
@@ -42,7 +44,7 @@ class NotificationService:
                     subject=subject,
                     html=f"""
                         <h2>HarvestDB Critical Error</h2>
-                        <p>{message}</p>
+                        <p>{escape(message)}</p>
                         <p>
                             Please check the application
                             and database status.
@@ -59,7 +61,7 @@ class NotificationService:
 
             return True
 
-        except APIError as error:
+        except BirdError as error:
             logger.error(
                 "Failed to send critical alert email: %s",
                 error,
