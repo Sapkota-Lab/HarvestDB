@@ -49,7 +49,7 @@ cd backend
 python -m pip install -r requirements.txt
 ```
 
-Authentication requires `pwdlib[argon2]`, `email-validator`, and the project's existing JWT dependency, `python-jose`. These should be included in `backend/requirements.txt`.
+Authentication requires `pwdlib[argon2]`, `email-validator`, and `PyJWT`. These should be included in `backend/requirements.txt`.
 
 ### 3. Configure backend environment variables
 
