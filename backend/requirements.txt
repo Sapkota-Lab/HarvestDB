@@ -5,7 +5,7 @@ psycopg[binary]==3.2.10
 pydantic-settings==2.11.0
 python-jose[cryptography]==3.5.0
 passlib[bcrypt]==1.7.4
-python-multipart==0.0.20
+python-multipart==0.0.31
 alembic==1.16.5
 pytest==9.0.3
 httpx==0.28.1
@@ -13,3 +13,5 @@ messagebird-sdk==0.75.0
 openpyxl==3.1.5
 pillow==13.0.0
 pillow-heif==1.8.1
+pwdlib[argon2]
+email-validator

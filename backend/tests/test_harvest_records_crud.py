@@ -42,7 +42,9 @@ def client():
                 ).all()
                 for record in records:
                     db.delete(record)
+                db.flush()
                 db.delete(event)
+            db.flush()
             field = db.get(Field, field_id)
             if field is not None:
                 db.delete(field)
@@ -108,7 +110,7 @@ def test_list_harvest_records(client) -> None:
     )
 
     assert response.status_code == 200
-    assert len(response.json()) == 2
+    assert len(response.json()["records"]) == 2
 
 
 def test_list_filters_by_harvest_event_id(client) -> None:
@@ -143,7 +145,7 @@ def test_list_filters_by_harvest_event_id(client) -> None:
     )
 
     assert response.status_code == 200
-    records = response.json()
+    records = response.json()["records"]
     assert len(records) == 1
     assert records[0]["plot_number"] == "A-1"
     assert records[0]["harvest_event_id"] == event_a
@@ -216,7 +218,7 @@ def test_delete_harvest_record(client) -> None:
         "/api/v1/harvest-records/",
         params={"harvest_event_id": harvest_event_id},
     )
-    assert list_response.json() == []
+    assert list_response.json()["records"] == []
 
 
 def test_update_missing_record_returns_404(client) -> None:
