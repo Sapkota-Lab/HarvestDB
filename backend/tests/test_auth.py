@@ -1,6 +1,6 @@
+import jwt
 import pytest
 from fastapi.testclient import TestClient
-from jose import jwt
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -80,9 +80,18 @@ def test_expired_token_is_rejected(client, monkeypatch):
 
 
 def test_token_signed_with_another_key_is_rejected(client):
-    claims = jwt.get_unverified_claims(create_access_token("1"))
-    token = jwt.encode(claims, "another-key", algorithm=ALGORITHM)
+    claims = jwt.decode(create_access_token("1"), options={"verify_signature": False})
+    token = jwt.encode(claims, "another-key" * 3, algorithm=ALGORITHM)
     assert _get_me(client, token).status_code == 401
+
+
+def test_token_without_an_expiration_is_rejected(client):
+    token = jwt.encode({"sub": "1"}, settings.secret_key, algorithm=ALGORITHM)
+    assert _get_me(client, token).status_code == 401
+
+
+def test_malformed_token_is_rejected(client):
+    assert _get_me(client, "not-a-token").status_code == 401
 
 
 @pytest.mark.parametrize("path", [

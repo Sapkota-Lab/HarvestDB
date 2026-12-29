@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from jose import jwt, JWTError
+import jwt
 from pwdlib import PasswordHash
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -46,15 +46,12 @@ def get_current_user(
             credentials.credentials,
             settings.secret_key,
             algorithms=[ALGORITHM],
-            options={
-                "require_exp": True,
-                "require_sub": True
-            }
+            options={"require": ["exp", "sub"]}
         )
 
         user_id = int(payload["sub"])
 
-    except (JWTError, ValueError, TypeError, KeyError):
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError):
         raise unauthorized
 
     user = db.get(User, user_id)
