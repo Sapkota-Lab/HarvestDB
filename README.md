@@ -27,7 +27,7 @@ From the repository root:
 docker compose -f db_testing/docker-compose.yml up -d
 ```
 
-This starts PostgreSQL 15 on `localhost:5432` with database `testing_db`, user `myuser`, and password `testing_password`. To initialize the test schema and sample data, run `bash TEST_DB_SETUP.sh` from the repository root. **The setup script drops and recreates the test tables**, so do not run it if you need to preserve data in those tables. See [TEST_DB_SETUP.md](TEST_DB_SETUP.md) for details.
+This starts PostgreSQL 15 on `localhost:5432` with database `testing_db`, user `myuser`, and password `testing_password`.
 
 ### 2. Install and start the backend
 
@@ -56,11 +56,15 @@ Generate a value for `SECRET_KEY`, which signs login tokens:
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-The setup script doesn't create the `users` table. Create it once from `backend/`, with the virtual environment active:
+Create or update the database tables from `backend/`, with the virtual environment active:
 
 ```bash
-python -c "from app.db.session import engine; from app.models.user import User; User.__table__.create(bind=engine, checkfirst=True)"
+alembic upgrade head
 ```
+
+This also works on a database made before migrations were added, and keeps its data. Run it again whenever you pull new migrations.
+
+To load sample data, run `bash TEST_DB_SETUP.sh` from the repository root. **The script deletes the existing fields, harvest events, records, and images**, so don't run it if you need them. See [TEST_DB_SETUP.md](TEST_DB_SETUP.md) for details.
 
 Then add an account to log in with:
 
@@ -82,7 +86,7 @@ Run backend tests from `backend/` with PostgreSQL running:
 pytest
 ```
 
-The tests use `TESTING_DATABASE_URL` and create any missing tables. GitHub Actions also runs the backend tests, frontend tests, and frontend build on every pull request.
+The tests use `TESTING_DATABASE_URL` and run any new migrations on it first. GitHub Actions also runs the backend tests, frontend tests, and frontend build on every pull request.
 
 ### 3. Install and start the frontend
 
@@ -97,6 +101,18 @@ npm run dev
 The frontend is served at <http://localhost:5173> and forwards `/api` requests to `http://localhost:8000`. Set `VITE_BACKEND_URL` in `frontend/.env` to forward them somewhere else, or `VITE_API_BASE_URL` to have the browser call a different API URL directly. Log in with the account you created above. The backend CORS configuration allows `http://localhost:5173` and `http://127.0.0.1:5173`.
 
 Run frontend tests from `frontend/` with `npm test`.
+
+## Changing the Database
+
+Table changes are made with [Alembic](https://alembic.sqlalchemy.org/) migrations, which are stored in `backend/migrations/versions/`. To change a table, from `backend/`:
+
+1. Edit the model in `app/models/`. Import new models in `app/models/__init__.py`.
+2. Run `alembic revision --autogenerate -m "describe the change"`.
+3. Read the new file and fix anything wrong. Alembic sees a renamed column as one deleted and one added, which would lose its data.
+4. Run `alembic upgrade head`, then `pytest`.
+5. Commit the model and the migration together.
+
+Don't edit a migration after it has been merged; add a new one instead. Back up any database with real data before running migrations on it.
 
 ## API Endpoints
 
@@ -140,6 +156,7 @@ HarvestDB/
 │   │   ├── schemas/           # API request and response models
 │   │   ├── scripts/           # Account creation and data import
 │   │   └── services/          # Business logic and import/export
+│   ├── migrations/            # Database migrations
 │   ├── tests/                 # Backend tests
 │   └── requirements.txt
 ├── db_testing/                # PostgreSQL Compose file and SQL setup scripts

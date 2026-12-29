@@ -74,19 +74,13 @@ The two URLs above are for running the application locally against the existing 
 
 ### 4. Create the users table
 
-From `backend/`, with the virtual environment activated, run this one-time setup command against the intended local database:
+From `backend/`, with the virtual environment activated, run the migrations:
 
 ```bash
-python - <<'PY'
-from app.db.session import engine
-from app.models.user import User
-
-User.__table__.create(bind=engine, checkfirst=True)
-print("Users table is ready.")
-PY
+alembic upgrade head
 ```
 
-This creates the `users` table if it does not already exist. It does not drop or recreate the existing harvest or seed inventory tables. It is not a substitute for a migration if an existing users table has a different schema.
+This creates any missing tables, including `users`, and keeps existing data.
 
 ## Adding authorized lab members
 
