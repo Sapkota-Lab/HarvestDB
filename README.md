@@ -39,15 +39,12 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Create `backend/.env`. The settings below point both database connections at the local test database; set `DATABASE_URL` to your application database when using a separate database. `BIRD_API_KEY` and `ALERT_EMAIL_TO` are required settings, even when email alerts are disabled.
+Copy `backend/.env.example` to `backend/.env`. It points both database connections at the local test database; set `DATABASE_URL` to your application database when using a separate database. `BIRD_API_KEY` and `ALERT_EMAIL_TO` are only required when `EMAIL_ALERTS` is `true`. At minimum, you need:
 
 ```env
 DATABASE_URL=postgresql+psycopg://myuser:testing_password@localhost:5432/testing_db
 TESTING_DATABASE_URL=postgresql+psycopg://myuser:testing_password@localhost:5432/testing_db
 SECRET_KEY=your-generated-key
-BIRD_API_KEY=your-key
-ALERT_EMAIL_TO=you@example.com
-EMAIL_ALERTS=false
 ```
 
 Generate a value for `SECRET_KEY`, which signs login tokens:
@@ -74,7 +71,9 @@ Start the server from the `backend/` directory:
 uvicorn app.main:app --reload --port 8000
 ```
 
-The API is available at <http://localhost:8000/api/v1>. The root URL redirects to the interactive API documentation at <http://localhost:8000/docs>. `GET /api/v1/health` checks that the API is running; `GET /api/v1/test-db` checks the test database connection. Both require a login token.
+The API is available at <http://localhost:8000/api/v1>. The root URL redirects to the interactive API documentation at <http://localhost:8000/docs>. `GET /api/v1/health` checks that the API is running; `GET /api/v1/test-db` checks the test database connection and requires a login token.
+
+When hosting the app, set `APP_ENV=production` to turn off the test database endpoints, and set `ALLOWED_ORIGINS` to the website's address as a JSON list, such as `["https://harvestdb.example.com"]`. With `EMAIL_ALERTS=true`, database problems and unexpected server errors are emailed to `ALERT_EMAIL_TO`, at most once every 15 minutes.
 
 Run backend tests from `backend/` with PostgreSQL running:
 
@@ -94,18 +93,18 @@ npm install
 npm run dev
 ```
 
-The frontend is served at <http://localhost:5173> and forwards `/api` requests to `http://localhost:8000`. Set `VITE_BACKEND_URL` in `frontend/.env` to forward them somewhere else, or `VITE_API_BASE_URL` to have the browser call a different API URL directly. Log in with the account you created above. The backend CORS configuration allows `http://localhost:5173` and `http://127.0.0.1:5173`.
+The frontend is served at <http://localhost:5173> and forwards `/api` requests to `http://localhost:8000`. Set `VITE_BACKEND_URL` in `frontend/.env` to forward them somewhere else, or `VITE_API_BASE_URL` to have the browser call a different API URL directly. Log in with the account you created above. The backend allows `http://localhost:5173` and `http://127.0.0.1:5173` unless `ALLOWED_ORIGINS` is set.
 
 Run frontend tests from `frontend/` with `npm test`.
 
 ## API Endpoints
 
-All routes below are prefixed with `/api/v1`. Every route except `/auth/login` requires an `Authorization: Bearer <token>` header.
+All routes below are prefixed with `/api/v1`. Every route except `/auth/login` and `/health` requires an `Authorization: Bearer <token>` header.
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | API health check |
-| `GET` | `/test-db` | Test-database connection check |
+| `GET` | `/test-db` | Test-database connection check (development only) |
 | `POST` | `/auth/login` | Check an email and password and return a login token |
 | `GET` | `/auth/me` | Get the logged-in user |
 | `POST`, `GET` | `/fields/` | Create a field; list fields |
@@ -118,7 +117,7 @@ All routes below are prefixed with `/api/v1`. Every route except `/auth/login` r
 | `POST`, `GET` | `/harvest-records/{record_id}/images` | Upload images to a record; list its images |
 | `GET`, `DELETE` | `/harvest-records/images/{image_id}` | Retrieve or delete an image |
 | `GET` | `/exports/harvest-records.csv` | Export records from the application database as CSV |
-| `GET` | `/exports/test-harvest-records.csv` | Export records from the test database as CSV; requires that database to be available |
+| `GET` | `/exports/test-harvest-records.csv` | Export records from the test database as CSV (development only); requires that database to be available |
 | `POST` | `/seeds/` | Create a new seed inventory record |
 | `GET` | `/seeds/` | List all seed inventory records; supports optional `crop_type` filter |
 | `GET` | `/seeds/{seed_id}` | Retrieve a seed inventory record by ID |

@@ -6,7 +6,7 @@ api_router = APIRouter()
 protected = [Depends(get_current_user)]
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 
-api_router.include_router(health.router, tags=["health"], dependencies=protected)
+api_router.include_router(health.router, tags=["health"])
 api_router.include_router(fields.router, prefix="/fields", tags=["fields"], dependencies=protected)
 api_router.include_router(harvests.router, prefix="/harvests", tags=["harvests"],dependencies=protected)
 api_router.include_router(crops.router, prefix="/harvest-records", tags=["harvest-records"],dependencies=protected)
