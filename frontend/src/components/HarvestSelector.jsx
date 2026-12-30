@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createField, createHarvestEvent, fetchFields, fetchHarvestEvents } from "../services/api";
 import { harvestEventLabel } from "../services/format";
 
-export default function HarvestSelector({ onChange, onBusyChange }) {
+export default function HarvestSelector({ onChange, onBusyChange, reloadKey = 0 }) {
   const [fields, setFields] = useState([]);
   const [fieldId, setFieldId] = useState("");
   const [harvests, setHarvests] = useState([]);
@@ -37,7 +37,7 @@ export default function HarvestSelector({ onChange, onBusyChange }) {
       if (active) setLoadingFields(false);
     });
     return () => { active = false; };
-  }, [retryFields]);
+  }, [retryFields, reloadKey]);
 
   useEffect(() => {
     if (!fieldId) return;
@@ -52,7 +52,7 @@ export default function HarvestSelector({ onChange, onBusyChange }) {
       if (active) setLoadingHarvests(false);
     });
     return () => { active = false; };
-  }, [fieldId, retryHarvests]);
+  }, [fieldId, retryHarvests, reloadKey]);
 
   const selectField = (nextField) => {
     setFieldId(nextField ? String(nextField.id) : "");

@@ -39,7 +39,28 @@ class ImportedSheet(BaseModel):
     record_count: int
 
 
+class CreatedEvent(BaseModel):
+    id: int
+    field_name: str
+    harvest_date: date
+
+
 class HarvestUploadRead(BaseModel):
     records: list[HarvestRecordRead]
     imported_sheets: list[ImportedSheet] = Field(default_factory=list)
     skipped_sheets: list[str] = Field(default_factory=list)
+    created_events: list[CreatedEvent] = Field(default_factory=list)
+
+
+class SheetEvent(BaseModel):
+    field_name: str | None = Field(default=None, max_length=128)
+    harvest_date: date | None = None
+
+
+class WorksheetPreview(BaseModel):
+    name: str
+    plot_column: str | None = None
+    field_names: list[str] = Field(default_factory=list)
+    harvest_dates: list[date] = Field(default_factory=list)
+    rows_without_field: int = 0
+    rows_without_date: int = 0

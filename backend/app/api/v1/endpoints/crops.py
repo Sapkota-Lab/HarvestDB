@@ -1,13 +1,13 @@
-import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.harvest_event import HarvestEvent
-from app.schemas.harvest_record import HarvestRecordCreate, HarvestRecordRead, HarvestRecordUpdate, HarvestUploadRead
+from app.schemas.harvest_record import HarvestRecordCreate, HarvestRecordRead, HarvestRecordUpdate, HarvestUploadRead, SheetEvent, WorksheetPreview
 from app.schemas.harvest_record_filter import HarvestRecordFilter
 from app.services.crop_service import CropService
 
@@ -96,7 +96,7 @@ def delete_harvest_record(record_id: int, db: Session = Depends(get_db)) -> None
 async def upload_harvest_records(
     harvest_event_id: int | None = None,
     file: UploadFile = File(...),
-    sheet_event_ids: str | None = Form(default=None),
+    sheet_events: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ) -> HarvestUploadRead:
     filename = (file.filename or "").lower()
@@ -106,29 +106,13 @@ async def upload_harvest_records(
     raw = await read_harvest_upload(file)
     try:
         if filename.endswith(".xlsx"):
-            if sheet_event_ids is None:
+            if sheet_events is None:
                 raise ValueError("Choose an event or skip each worksheet")
             try:
-                parsed_event_ids = json.loads(sheet_event_ids)
-            except json.JSONDecodeError as exc:
-                raise ValueError("Worksheet event mappings must be valid JSON") from exc
-            if not isinstance(parsed_event_ids, dict) or any(
-                not isinstance(name, str)
-                or (
-                    event_id is not None
-                    and (
-                        isinstance(event_id, bool)
-                        or not isinstance(event_id, int)
-                        or event_id < 1
-                    )
-                )
-                for name, event_id in parsed_event_ids.items()
-            ):
-                raise ValueError("Worksheet event mappings must contain valid event IDs or null")
-            for event_id in parsed_event_ids.values():
-                if event_id is not None and db.get(HarvestEvent, event_id) is None:
-                    raise HTTPException(status_code=404, detail="Harvest event not found")
-            return crop_service.import_xlsx(db, raw, parsed_event_ids)
+                events = TypeAdapter(dict[str, SheetEvent | None]).validate_json(sheet_events)
+            except ValidationError as exc:
+                raise ValueError("Each worksheet needs a valid location and date, or null to skip it") from exc
+            return crop_service.import_xlsx(db, raw, events)
         if harvest_event_id is None:
             raise HTTPException(status_code=400, detail="Harvest event ID is required for CSV uploads")
         if db.get(HarvestEvent, harvest_event_id) is None:
@@ -141,14 +125,14 @@ async def upload_harvest_records(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/upload/worksheets", response_model=list[str])
+@router.post("/upload/worksheets", response_model=list[WorksheetPreview])
 async def list_upload_worksheets(
     file: UploadFile = File(...),
-) -> list[str]:
+) -> list[WorksheetPreview]:
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
         raise HTTPException(status_code=400, detail="Uploaded file must be a .xlsx file")
 
     try:
-        return crop_service.list_xlsx_worksheets(await read_harvest_upload(file))
+        return crop_service.preview_xlsx_worksheets(await read_harvest_upload(file))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

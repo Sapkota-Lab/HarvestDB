@@ -4,18 +4,36 @@ import RecordImages from "./RecordImages";
 import { formatHarvestDate, measurementLabel } from "../services/format";
 import { isMetadataKey } from "../services/recordValidation";
 
-const PREVIEW_COUNT = 3;
+const EVENT_COLUMNS = new Set(["location", "harvest", "date of harvest", "harvest_date"]);
 
 function formatFieldValue(value) {
-  if (value === null || value === undefined || value === "") {
-    return "—";
-  }
+  if (isBlank(value)) return "—";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
 function measurementsOf(row) {
   return Object.entries(row.dynamic_data || {}).filter(([key]) => !isMetadataKey(key));
+}
+
+function isBlank(value) {
+  return value === null || value === undefined || value === "";
+}
+
+// Shows genotype first, then the measurements filled in on the most rows.
+function measurementColumns(rows, limit) {
+  const counts = new Map();
+  for (const row of rows) {
+    for (const [key, value] of measurementsOf(row)) {
+      if (EVENT_COLUMNS.has(key.toLowerCase())) continue;
+      counts.set(key, (counts.get(key) ?? 0) + (isBlank(value) ? 0 : 1));
+    }
+  }
+  const isGenotype = (key) => /^genotypes?$/i.test(key);
+  return [...counts.keys()]
+    .sort((a, b) => isGenotype(b) - isGenotype(a) || counts.get(b) - counts.get(a))
+    .slice(0, limit)
+    .sort((a, b) => isGenotype(b) - isGenotype(a) || a.localeCompare(b));
 }
 
 function sourceNote(row) {
@@ -47,7 +65,11 @@ export default function CropTable({
   const visibleRows = filterable && needle
     ? rows.filter((row) => String(row.plot_number ?? "").toLowerCase().includes(needle))
     : rows;
-  const columnCount = 4 + (showContext ? 3 : 0) + (showActions ? 1 : 0);
+  const columns = measurementColumns(rows, showContext ? 7 : 4);
+  const numericColumns = new Set(columns.filter((key) =>
+    rows.every((row) => isBlank(row.dynamic_data?.[key]) || typeof row.dynamic_data[key] === "number")
+  ));
+  const columnCount = 2 + (showContext ? 2 : 0) + columns.length + (showActions ? 1 : 0);
   const count = total ?? rows.length;
 
   const toggle = (id) => {
@@ -61,6 +83,26 @@ export default function CropTable({
 
   let countText = `${count} record${count === 1 ? "" : "s"}`;
   if (filterable && needle) countText = `${visibleRows.length} of ${rows.length} records`;
+
+  const pagination = onPageChange && total > 0 ? (
+    <div className="pagination">
+      <p>
+        Showing {rows.length > 0 ? (page - 1) * pageSize + 1 : 0}–
+        {Math.min((page - 1) * pageSize + rows.length, total)} of {total}
+      </p>
+      <div className="pagination-controls">
+        <button className="secondary small" onClick={() => onPageChange(page - 1)} disabled={page === 1} type="button">
+          Previous
+        </button>
+        <span>
+          Page {page} of {totalPages}
+        </span>
+        <button className="secondary small" onClick={() => onPageChange(page + 1)} disabled={page === totalPages} type="button">
+          Next
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <section className="records" aria-labelledby="records-title">
@@ -84,6 +126,8 @@ export default function CropTable({
         ) : null}
       </header>
 
+      {pagination}
+
       {loading ? (
         <div className="records-placeholder" role="status">
           <span className="spinner" aria-hidden="true" />
@@ -104,15 +148,17 @@ export default function CropTable({
               <tr>
                 <th scope="col" className="cell-toggle"><span className="sr-only">Details</span></th>
                 <th scope="col">Plot</th>
-                <th scope="col" className="cell-id">ID</th>
                 {showContext ? (
                   <>
                     <th scope="col">Field</th>
                     <th scope="col">Harvest date</th>
-                    <th scope="col" className="cell-id">Event</th>
                   </>
                 ) : null}
-                <th scope="col">Measurements</th>
+                {columns.map((key) => (
+                  <th key={key} scope="col" className={numericColumns.has(key) ? "cell-number" : undefined}>
+                    {measurementLabel(key)}
+                  </th>
+                ))}
                 {showActions ? <th scope="col" className="cell-actions"><span className="sr-only">Actions</span></th> : null}
               </tr>
             </thead>
@@ -143,31 +189,23 @@ export default function CropTable({
                       {row.plot_number}
                       {isEditing ? <span className="tag tag-edit">Editing</span> : null}
                     </td>
-                    <td className="cell-id">#{row.id}</td>
                     {showContext ? (
                       <>
                         <td>{row.field_name}</td>
                         <td className="cell-nowrap">{formatHarvestDate(row.harvest_date)}</td>
-                        <td className="cell-id">#{row.harvest_event_id}</td>
                       </>
                     ) : null}
-                    <td className="cell-measurements">
-                      {measurements.length ? (
-                        <dl className="measure-inline">
-                          {measurements.slice(0, PREVIEW_COUNT).map(([key, value]) => (
-                            <div key={key}>
-                              <dt>{measurementLabel(key)}</dt>
-                              <dd>{formatFieldValue(value)}</dd>
-                            </div>
-                          ))}
-                          {measurements.length > PREVIEW_COUNT ? (
-                            <div className="measure-more">+{measurements.length - PREVIEW_COUNT} more</div>
-                          ) : null}
-                        </dl>
-                      ) : (
-                        <span className="muted">No measurements</span>
-                      )}
-                    </td>
+                    {columns.map((key) => {
+                      const value = row.dynamic_data?.[key];
+                      const classes = ["cell-measure"];
+                      if (numericColumns.has(key)) classes.push("cell-number");
+                      if (isBlank(value)) classes.push("is-blank");
+                      return (
+                        <td key={key} className={classes.join(" ")} data-label={measurementLabel(key)}>
+                          <span>{formatFieldValue(value)}</span>
+                        </td>
+                      );
+                    })}
                     {showActions ? (
                       <td className="cell-actions">
                         <div className="row-actions">
@@ -203,6 +241,7 @@ export default function CropTable({
                             ) : (
                               <p className="muted">No measurements recorded.</p>
                             )}
+                            <p className="field-hint">Record #{row.id}, event #{row.harvest_event_id}</p>
                             {note ? <p className="field-hint">{note}</p> : null}
                           </div>
                           <div>
@@ -220,25 +259,7 @@ export default function CropTable({
         </div>
       )}
 
-      {onPageChange && total > 0 && (
-        <div className="pagination">
-          <p>
-            Showing {rows.length > 0 ? (page - 1) * pageSize + 1 : 0}–
-            {Math.min((page - 1) * pageSize + rows.length, total)} of {total}
-          </p>
-          <div className="pagination-controls">
-            <button className="secondary small" onClick={() => onPageChange(page - 1)} disabled={page === 1} type="button">
-              Previous
-            </button>
-            <span>
-              Page {page} of {totalPages}
-            </span>
-            <button className="secondary small" onClick={() => onPageChange(page + 1)} disabled={page === totalPages} type="button">
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+      {pagination}
     </section>
   );
 }

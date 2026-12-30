@@ -395,3 +395,35 @@ test("warns about a plot already recorded in the event without blocking the save
   change(editing, "plot_number", "P-8");
   assert.equal(warnings(editing).length, 1);
 });
+
+test("Query Records has page controls above and below the table", async (t) => {
+  const pages = [];
+  mockSelectionFetch(t, async (url) => {
+    const page = Number(new URL(url, "http://localhost").searchParams.get("page"));
+    pages.push(page);
+    const records = [{ id: page, plot_number: `P-${page}`, harvest_event_id: 1, dynamic_data: {} }];
+    return response({ records, total: 60, page, page_size: 50, total_pages: 2 });
+  });
+  const view = await render(t, QueryPage);
+  const nextButtons = () => view.root.findAllByType("button").filter((button) => button.children[0] === "Next");
+  assert.equal(nextButtons().length, 2);
+  await act(async () => { nextButtons()[0].props.onClick(); });
+  assert.deepEqual(pages, [1, 2]);
+  assert.ok(nextButtons().every((button) => button.props.disabled));
+});
+
+test("records show genotype and the most filled-in measurements as columns", async (t) => {
+  const { default: CropTable } = await server.ssrLoadModule("/src/components/CropTable.jsx");
+  const row = (id, data) => ({ id, plot_number: String(id), harvest_event_id: 1, dynamic_data: data });
+  const view = await render(t, CropTable, {
+    showContext: false,
+    rows: [
+      row(1, { Location: "High tunnel", Note: null, Weight: 12.5, Count: 4, Genotypes: "G1", Extra: null }),
+      row(2, { Location: "High tunnel", Note: "small", Weight: 9, Count: null, Genotypes: "G2", Extra: null })
+    ]
+  });
+  const headers = view.root.findAllByType("th").slice(2).map((header) => header.children.join(""));
+  assert.deepEqual(headers, ["Genotypes", "Count", "Note", "Weight"]);
+  const cells = view.root.findAll((node) => node.type === "td" && node.props["data-label"]);
+  assert.deepEqual(cells.slice(0, 4).map((cell) => cell.findByType("span").children[0]), ["G1", "4", "—", "12.5"]);
+});

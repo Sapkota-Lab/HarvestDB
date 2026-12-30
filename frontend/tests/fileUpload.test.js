@@ -25,7 +25,19 @@ before(async () => {
 
 after(async () => { await server?.close(); });
 
-async function render(t, onUpload, onPreview = async () => ["First harvest"]) {
+function worksheet(name, details = {}) {
+  return {
+    name, plot_column: "plot_number", field_names: [], harvest_dates: [],
+    rows_without_field: 0, rows_without_date: 0, ...details
+  };
+}
+
+function setEvent(view, name, location, date) {
+  act(() => view.root.findByProps({ "aria-label": `Location for ${name}` }).props.onChange({ target: { value: location } }));
+  act(() => view.root.findByProps({ "aria-label": `Harvest date for ${name}` }).props.onChange({ target: { value: date } }));
+}
+
+async function render(t, onUpload, onPreview = async () => [worksheet("First harvest")]) {
   let view;
   await act(async () => { view = create(React.createElement(CsvUploadForm, { onPreview, onUpload })); });
   t.after(() => act(() => view.unmount()));
@@ -42,13 +54,7 @@ function submit(view, reset = () => {}) {
 
 async function importXlsx(view, sheetNames = ["First harvest"], reset) {
   await act(async () => { await submit(view); });
-  for (const name of sheetNames) {
-    act(() => {
-      view.root.findByProps({ "aria-label": `Harvest event ID for ${name}` }).props.onChange({
-        target: { value: "18" }
-      });
-    });
-  }
+  for (const name of sheetNames) setEvent(view, name, "South Farm", "2026-07-13");
   await act(async () => { await submit(view, reset); });
 }
 
@@ -92,34 +98,28 @@ test("unsupported files are rejected before uploading", async (t) => {
   assert.equal(view.root.findByProps({ role: "status" }).children[0], "Choose a .csv or .xlsx file.");
 });
 
-test("XLSX uploads require an event choice or skip choice for every worksheet", async (t) => {
-  let uploadedMappings;
+test("XLSX uploads require a location and date or skip for every worksheet", async (t) => {
+  let uploadedEvents;
   const view = await render(
     t,
-    async (_file, mappings) => {
-      uploadedMappings = mappings;
+    async (_file, events) => {
+      uploadedEvents = events;
       return uploadResult([{ id: 1 }], [{ name: "First harvest", record_count: 1 }], ["Notes"]);
     },
-    async () => ["First harvest", "Notes"]
+    async () => [worksheet("First harvest"), worksheet("Notes")]
   );
   choose(view, new File(["test"], "records.xlsx"));
   await act(async () => { await submit(view); });
-  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Select an event ID for each worksheet, or choose Skip.");
-
   await act(async () => { await submit(view); });
-  assert.equal(uploadedMappings, undefined);
-  assert.match(view.root.findByProps({ role: "status" }).children[0], /First harvest/);
+  assert.equal(uploadedEvents, undefined);
+  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Enter a location for “First harvest”, or skip it.");
 
-  act(() => {
-    view.root.findByProps({ "aria-label": "Harvest event ID for First harvest" }).props.onChange({
-      target: { value: "22" }
-    });
-    view.root.findByProps({ "aria-label": "Skip Notes" }).props.onChange({
-      target: { checked: true }
-    });
+  setEvent(view, "First harvest", " South Farm ", "2026-07-13");
+  act(() => view.root.findByProps({ "aria-label": "Skip Notes" }).props.onChange({ target: { checked: true } }));
+  await act(async () => { await submit(view); });
+  assert.deepEqual(uploadedEvents, {
+    "First harvest": { field_name: "South Farm", harvest_date: "2026-07-13" }, Notes: null
   });
-  await act(async () => { await submit(view); });
-  assert.deepEqual(uploadedMappings, { "First harvest": 22, Notes: null });
 });
 
 test("uploads block duplicate submissions and retain failed files for retry", async (t) => {
@@ -130,11 +130,7 @@ test("uploads block duplicate submissions and retain failed files for retry", as
   const view = await render(t, async () => { calls++; return fail ? pending : uploadResult([{ id: 1 }]); });
   choose(view, new File(["test"], "records.xlsx"));
   await act(async () => { await submit(view); });
-  act(() => {
-    view.root.findByProps({ "aria-label": "Harvest event ID for First harvest" }).props.onChange({
-      target: { value: "18" }
-    });
-  });
+  setEvent(view, "First harvest", "South Farm", "2026-07-13");
   let uploading;
   act(() => { uploading = submit(view); });
   assert.equal(view.root.findByProps({ type: "file" }).props.disabled, true);
@@ -160,14 +156,14 @@ test("the API sends both file types as multipart data to the selected harvest", 
       return new Response(JSON.stringify(uploadResult([{ id: 1 }])));
     };
     const file = new File(["test content"], filename);
-    const sheetEventIds = filename.endsWith(".xlsx") ? { "First harvest": 22 } : null;
-    assert.deepEqual(await uploadHarvestRecordsCsv(18, file, sheetEventIds), uploadResult([{ id: 1 }]));
+    const sheetEvents = filename.endsWith(".xlsx") ? { "First harvest": { harvest_date: "2026-07-13" } } : null;
+    assert.deepEqual(await uploadHarvestRecordsCsv(18, file, sheetEvents), uploadResult([{ id: 1 }]));
     assert.match(request.url, /\/harvest-records\/upload\?harvest_event_id=18$/);
     assert.equal(request.options.method, "POST");
     assert.equal(request.options.body.get("file").name, filename);
     assert.equal(await request.options.body.get("file").text(), "test content");
-    if (sheetEventIds) {
-      assert.equal(request.options.body.get("sheet_event_ids"), JSON.stringify(sheetEventIds));
+    if (sheetEvents) {
+      assert.equal(request.options.body.get("sheet_events"), JSON.stringify(sheetEvents));
     }
   }
 });
@@ -230,4 +226,64 @@ test("the success message lists each imported measurement once", async (t) => {
     view.root.findByProps({ role: "status" }).children[0],
     "Imported 2 records. Measurements imported: weight, fruit_count."
   );
+});
+
+test("locations and dates are filled in, and worksheets without a plot column are skipped", async (t) => {
+  let uploadedEvents;
+  const view = await render(
+    t,
+    async (_file, events) => { uploadedEvents = events; return uploadResult([{ id: 1 }]); },
+    async () => [
+      worksheet("First", { plot_column: "SN", field_names: ["High tunnel"], harvest_dates: ["2026-07-13"], rows_without_date: 2 }),
+      worksheet("Third", { field_names: ["High tunnel"], harvest_dates: ["2026-07-27", "2026-07-28"] }),
+      worksheet("Carotenoid", { plot_column: null })
+    ]
+  );
+  choose(view, new File(["test"], "records.xlsx"));
+  await act(async () => { await submit(view); });
+  const hints = view.root.findAllByType("li").map((row) => row.findByType("p").children.join(""));
+  assert.match(hints[0], /SN will be used.*2 rows with no date will use this one.*New field: High tunnel/);
+  assert.match(hints[1], /each row's own: Jul 27, 2026, Jul 28, 2026/);
+  assert.match(hints[2], /can't be imported/);
+
+  await act(async () => { await submit(view); });
+  assert.deepEqual(uploadedEvents, {
+    First: { field_name: "High tunnel", harvest_date: "2026-07-13" },
+    Third: { field_name: "High tunnel", harvest_date: null },
+    Carotenoid: null
+  });
+});
+
+test("skip all skips every worksheet and one can be turned back on", async (t) => {
+  let uploadedEvents;
+  const view = await render(
+    t,
+    async (_file, events) => { uploadedEvents = events; return uploadResult([{ id: 1 }]); },
+    async () => [worksheet("First harvest"), worksheet("Notes")]
+  );
+  choose(view, new File(["test"], "records.xlsx"));
+  await act(async () => { await submit(view); });
+  setEvent(view, "First harvest", "South Farm", "2026-07-13");
+
+  const skipAll = view.root.findAllByProps({ type: "checkbox" })[0];
+  act(() => skipAll.props.onChange({ target: { checked: true } }));
+  await act(async () => { await submit(view); });
+  assert.equal(uploadedEvents, undefined);
+  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Choose at least one worksheet to import.");
+
+  act(() => view.root.findByProps({ "aria-label": "Skip First harvest" }).props.onChange({ target: { checked: false } }));
+  await act(async () => { await submit(view); });
+  assert.deepEqual(uploadedEvents, {
+    "First harvest": { field_name: "South Farm", harvest_date: "2026-07-13" }, Notes: null
+  });
+});
+
+test("the success message lists created events", async (t) => {
+  const view = await render(t, async () => ({
+    ...uploadResult([{ id: 1 }]),
+    created_events: [{ id: 4, field_name: "South Farm", harvest_date: "2026-07-13" }]
+  }));
+  choose(view, new File(["test"], "records.csv"));
+  await act(async () => { await submit(view); });
+  assert.equal(view.root.findByProps({ role: "status" }).children[0], "Imported 1 record. Events created: South Farm, Jul 13, 2026.");
 });

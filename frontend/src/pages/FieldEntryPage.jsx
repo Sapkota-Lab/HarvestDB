@@ -7,6 +7,7 @@ import HarvestSelector from "../components/HarvestSelector";
 import {
   createHarvestRecord,
   deleteHarvestRecord,
+  fetchFields,
   fetchHarvestRecords,
   updateHarvestRecord,
   listHarvestUploadWorksheets,
@@ -44,6 +45,8 @@ export default function FieldEntryPage() {
   const [loadingRows, setLoadingRows] = useState(false);
   const [retryRows, setRetryRows] = useState(0);
   const [entryMode, setEntryMode] = useState("manual");
+  const [fieldNames, setFieldNames] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
   const tabRefs = useRef({});
 
   const parsedEventId = Number(harvestEventId);
@@ -146,15 +149,20 @@ export default function FieldEntryPage() {
     }
   };
 
-  const previewUpload = (file) => listHarvestUploadWorksheets(file);
+  const previewUpload = async (file) => {
+    const [sheets, fields] = await Promise.all([listHarvestUploadWorksheets(file), fetchFields()]);
+    setFieldNames(fields.map((field) => field.name));
+    return sheets;
+  };
 
-  const uploadCsv = async (file, sheetEventIds) => {
+  const uploadCsv = async (file, sheetEvents) => {
     const eventId = file.name.toLowerCase().endsWith(".csv") ? requireEventId() : null;
     setIsSaving(true);
     setError(null);
     setStatus(null);
     try {
-      const result = await uploadHarvestRecordsCsv(eventId, file, sheetEventIds);
+      const result = await uploadHarvestRecordsCsv(eventId, file, sheetEvents);
+      if (result.created_events?.length) setReloadKey((value) => value + 1);
       try {
         await refreshRows();
       } catch {
@@ -198,7 +206,7 @@ export default function FieldEntryPage() {
       </header>
 
       <section className="panel selector-panel" aria-label="Where you are recording">
-        <HarvestSelector onBusyChange={setIsCreating} onChange={(field, harvest) => {
+        <HarvestSelector reloadKey={reloadKey} onBusyChange={setIsCreating} onChange={(field, harvest) => {
           setSelectedField(field);
           setSelectedHarvest(harvest);
           setHarvestEventId(harvest ? String(harvest.id) : "");
@@ -272,6 +280,7 @@ export default function FieldEntryPage() {
             <CsvUploadForm
               onPreview={previewUpload}
               onUpload={uploadCsv}
+              fieldNames={fieldNames}
               eventLabel={selectedField && selectedHarvest ? `${selectedField.name}, ${harvestEventLabel(selectedHarvest)}` : null}
             />
           </div>

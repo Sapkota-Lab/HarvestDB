@@ -763,15 +763,27 @@ button.small {
 
 .worksheet-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px auto;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0;
+  gap: 0.4rem;
+  padding: 0.65rem 0;
   border-bottom: 1px solid var(--line);
   font-size: 0.9rem;
 }
 
+.worksheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.worksheet-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 0.5rem;
+}
+
 .worksheet-name {
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -904,11 +916,33 @@ td {
   color: var(--text-muted);
   font-size: 0.85rem;
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.3;
+  vertical-align: bottom;
 }
 
 .records-table td {
   vertical-align: middle;
+}
+
+.records-table .cell-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cell-measure > span {
+  display: block;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-measure.is-blank {
+  color: var(--text-muted);
+}
+
+.record-group > tr:first-child:hover > td {
+  background: var(--surface-muted);
 }
 
 .records-table .cell-toggle {
@@ -923,14 +957,17 @@ td {
   overflow-wrap: anywhere;
 }
 
-.records-table .cell-id,
+.table-scroll {
+  position: relative;
+}
+
+.records-table td:not([class]) {
+  min-width: 110px;
+}
+
 .records-table .cell-nowrap {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.records-table td.cell-id {
-  color: var(--text-muted);
 }
 
 .records-table .cell-actions {
@@ -962,25 +999,10 @@ td {
   gap: 0.35rem;
 }
 
-.measure-inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.15rem 1.25rem;
-  margin: 0;
-}
-
-.measure-inline > div {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.measure-inline dt,
-.measure-grid dt,
-.measure-inline .measure-more {
+.measure-grid dt {
   color: var(--text-muted);
 }
 
-.measure-inline dd,
 .measure-grid dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
@@ -988,7 +1010,9 @@ td {
 }
 
 .records-table .detail-row > td {
-  padding: 0.25rem 1.5rem 1.5rem 54px;
+  padding: 1.25rem 1.5rem 1.5rem 54px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-muted);
 }
 
 .record-detail {
@@ -1002,8 +1026,8 @@ td {
 }
 
 .record-detail h3 {
-  margin: 0 0 0.4rem;
-  font-size: 0.9rem;
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
 }
 
 .record-detail .field-hint {
@@ -1012,21 +1036,19 @@ td {
 
 .measure-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 0 2rem;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 1.1rem 1.5rem;
   margin: 0;
 }
 
-.measure-grid > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.35rem 0;
-  border-bottom: 1px solid var(--line);
+.measure-grid dt {
+  font-size: 0.85rem;
 }
 
 .measure-grid dd {
-  text-align: right;
+  margin-top: 0.1rem;
+  font-size: 1.05rem;
+  font-weight: 600;
 }
 
 .pagination {
@@ -1277,7 +1299,7 @@ td {
   }
 
   .records-table thead,
-  .records-table .cell-id {
+  .records-table .cell-measure.is-blank {
     display: none;
   }
 
@@ -1310,15 +1332,27 @@ td {
 
   .record-group td:not([class]) {
     order: 2;
+    flex-basis: 100%;
   }
 
-  .record-group td.cell-measurements {
+  .record-group td.cell-measure {
+    display: flex;
+    gap: 0.4rem;
     order: 3;
-    flex-basis: 100%;
+  }
+
+  .cell-measure::before {
+    color: var(--text-muted);
+    content: attr(data-label);
   }
 
   .records-table .record-group > .detail-row > td {
     padding-top: 1rem;
+    background: none;
+  }
+
+  .measure-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .record-group.is-editing {
